@@ -64,22 +64,18 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             this.findToken = 0;
             const q = (s) => view.querySelector(s);
 
-            q('.localnav').addEventListener('click', (e) => {
+            q('.lm-tabs').addEventListener('click', (e) => {
                 e.preventDefault();
-                const target = e.target.closest('.nav-button');
+                const target = e.target.closest('.lm-tab');
                 if (!target) { return; }
-                const id = target.getAttribute('data-target');
-                view.querySelectorAll('.localnav .nav-button').forEach(b => b.classList.remove('ui-btn-active'));
-                target.classList.add('ui-btn-active');
-                view.querySelectorAll(PAGES).forEach(p => p.classList.toggle('hide', p.id !== id));
-                if (id === 'lmAlbumsPage') { this.loadAlbums(); }
-                if (id === 'lmSettingsPage') { this.loadSettings(); }
-                if (id === 'lmDashPage') { this.refreshStatus(); }
+                this.showTab(target.getAttribute('data-target'));
             });
+            q('#lmDrySwitch').addEventListener('change', (e) => this.toggleDryRun(e.target));
+            q('#lmForm').addEventListener('input', () => this.setDirty(true));
+            q('#lmForm').addEventListener('change', () => this.setDirty(true));
 
             q('#lmRun').addEventListener('click', () => this.runNow());
             q('#lmPause').addEventListener('click', () => this.togglePause());
-            q('#lmDryToggle').addEventListener('click', () => this.toggleDryRun());
             q('#lmHealthBtn').addEventListener('click', () => this.healthCheck());
             q('#lmFApply').addEventListener('click', () => { this.page = 0; this.loadAlbums(); });
             q('#lmFState').addEventListener('change', () => { this.page = 0; this.loadAlbums(); });
@@ -89,6 +85,23 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             q('#lmNext').addEventListener('click', () => { if ((this.page + 1) * PAGE_SIZE < this.total) { this.page++; this.loadAlbums(); } });
             q('#lmAddLane').addEventListener('click', () => this.addLaneRow({ Id: '', Name: '', InboxPath: '', LibraryPath: '', AutoApply: true, isNew: true }));
             q('#lmForm').addEventListener('submit', (e) => { e.preventDefault(); this.saveSettings(); return false; });
+        }
+
+        // ----- tabs and the unsaved-changes marker --------------------------------------------------------
+
+        showTab(id) {
+            const view = this.view;
+            view.querySelectorAll('.lm-tab').forEach(b => b.setAttribute('aria-selected', b.getAttribute('data-target') === id ? 'true' : 'false'));
+            view.querySelectorAll(PAGES).forEach(p => p.classList.toggle('hide', p.id !== id));
+            if (id === 'lmAlbumsPage') { this.loadAlbums(); }
+            if (id === 'lmSettingsPage') { this.loadSettings(); }
+            if (id === 'lmDashPage') { this.refreshStatus(); }
+        }
+
+        setDirty(dirty) {
+            const d = this.view.querySelector('#lmDirty');
+            d.setAttribute('data-dirty', dirty ? 'true' : 'false');
+            d.textContent = dirty ? 'Unsaved changes' : 'All changes saved';
         }
 
         // ----- dashboard ----------------------------------------------------------------------------------
@@ -103,8 +116,15 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             const view = this.view;
             const banner = view.querySelector('#lmBanner');
             const notes = [];
-            if (s.Paused) { notes.push('Label Maker is paused: nothing is being looked at.'); }
-            if (s.DryRun) { notes.push('Dry run is on: albums are matched and shown as Ready, but nothing is filed by itself. Turn it off in Settings > Checking (or with the button below) when the Ready list looks right.'); }
+            const mode = view.querySelector('#lmMode');
+            const modeKey = s.Paused ? 'paused' : (s.DryRun ? 'dry' : 'live');
+            mode.setAttribute('data-mode', modeKey);
+            view.querySelector('#lmModeIcon').innerHTML = modeKey === 'paused' ? '&#9208;' : (modeKey === 'dry' ? '&#129514;' : '&#9989;');
+            view.querySelector('#lmModeTitle').textContent = modeKey === 'paused' ? 'Paused' : (modeKey === 'dry' ? 'Dry run is on' : 'Live: albums are filed automatically');
+            view.querySelector('#lmModeText').textContent = modeKey === 'paused' ? 'Nothing is looked at or changed until you resume.'
+                : (modeKey === 'dry' ? 'Albums are matched and shown as Ready, but nothing is filed by itself. Turn dry run off when the Ready list looks right.'
+                    : 'Albums that match with certainty are tagged, renamed and moved into your library without asking. Everything else waits for you.');
+            view.querySelector('#lmDrySwitch').checked = !!s.DryRun;
             if (s.Service && s.Service.MusicBrainz !== 'Ok') { notes.push('MusicBrainz has not answered since ' + when(s.Service.SinceUtc) + ', so albums wait and try again by themselves.'); }
             if (!(s.Lanes || []).length) { notes.push('There are no lanes yet. Add one in Settings > Lanes.'); }
             banner.textContent = notes.join(' ');
@@ -113,11 +133,24 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             const tiles = view.querySelector('#lmTiles');
             clear(tiles);
             TILES.forEach(([key, label, cls]) => {
-                const tile = el('div', 'lm-tile ' + cls);
+                const tile = el('button', 'lm-tile ' + cls);
+                tile.type = 'button';
+                tile.title = 'Show these albums';
                 tile.appendChild(el('div', 'lm-count', String((s.Counts || {})[key] || 0)));
                 tile.appendChild(el('div', 'lm-label', label));
+                tile.addEventListener('click', () => {
+                    view.querySelector('#lmFState').value = key;
+                    view.querySelector('#lmFText').value = '';
+                    this.page = 0;
+                    this.showTab('lmAlbumsPage');
+                });
                 tiles.appendChild(tile);
             });
+            const c = s.Counts || {};
+            const attention = (c.NeedsReview || 0) + (c.NoMatch || 0) + (c.Failed || 0) + (c.Duplicate || 0);
+            const badge = view.querySelector('#lmAlbumsBadge');
+            badge.textContent = String(attention);
+            badge.hidden = attention === 0;
 
             const lanes = view.querySelector('#lmLanes');
             clear(lanes);
@@ -138,7 +171,6 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             if (!(s.Lanes || []).length) { lanes.textContent = 'No lanes yet.'; }
             view.querySelector('#lmLastPass').textContent = s.LastPassUtc ? 'Last check: ' + when(s.LastPassUtc) + '.' : 'No check has run yet. The first one starts about 20 seconds after Emby starts.';
             view.querySelector('#lmPause span').textContent = s.Paused ? 'Resume' : 'Pause';
-            view.querySelector('#lmDryToggle span').textContent = s.DryRun ? 'Turn dry run off' : 'Turn dry run on';
         }
 
         runNow() {
@@ -156,11 +188,11 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 .catch(() => toast({ type: 'error', text: 'Could not change the pause setting.' }));
         }
 
-        toggleDryRun() {
-            const dry = !(this.status && this.status.DryRun);
-            if (!dry && !window.confirm('Turn dry run off? From now on albums that match with certainty are tagged, renamed and moved into your library without asking.')) { return; }
+        toggleDryRun(box) {
+            const dry = box.checked;
+            if (!dry && !window.confirm('Turn dry run off? From now on albums that match with certainty are tagged, renamed and moved into your library without asking.')) { box.checked = true; return; }
             postJson('LabelMaker/DryRun', { DryRun: dry }).then(() => { toast({ type: 'info', text: dry ? 'Dry run is on.' : 'Dry run is off.' }); this.refreshStatus(); })
-                .catch(() => toast({ type: 'error', text: 'Could not change dry run.' }));
+                .catch(() => { box.checked = !dry; toast({ type: 'error', text: 'Could not change dry run.' }); });
         }
 
         healthCheck() {
@@ -233,7 +265,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 if (a.BestTitle) { best.appendChild(el('div', '', a.BestTitle + (a.BestArtist ? ' \u2013 ' + a.BestArtist : ''))); best.appendChild(el('div', '', scoreWords(a.Score))); }
                 tr.appendChild(best);
                 const act = el('td');
-                const open = el('button', 'raised emby-button', 'Open');
+                const open = el('button', 'lm-btn', 'Open');
                 open.type = 'button';
                 open.addEventListener('click', () => this.openDetail(a.Id));
                 act.appendChild(open);
@@ -274,7 +306,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             const buttons = view.querySelector('#lmDetailButtons');
             clear(buttons);
             const add = (label, handler, primary) => {
-                const b = el('button', 'raised emby-button' + (primary ? ' button-submit' : ''), label);
+                const b = el('button', 'lm-btn' + (primary ? ' lm-primary' : ''), label);
                 b.type = 'button';
                 b.addEventListener('click', handler);
                 buttons.appendChild(b);
@@ -317,14 +349,14 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 const search = el('div', 'lm-row');
                 const artist = el('input'); artist.type = 'text'; artist.placeholder = 'Artist'; artist.value = a.Artist || '';
                 const album = el('input'); album.type = 'text'; album.placeholder = 'Album'; album.value = a.Album || '';
-                const go = el('button', 'raised emby-button', 'Search MusicBrainz'); go.type = 'button';
+                const go = el('button', 'lm-btn', 'Search MusicBrainz'); go.type = 'button';
                 go.addEventListener('click', () => this.search(artist.value, album.value));
                 [artist, album, go].forEach(x => search.appendChild(x));
                 body.appendChild(search);
 
                 const paste = el('div', 'lm-row');
                 const link = el('input'); link.type = 'text'; link.placeholder = 'Paste a MusicBrainz release or release group link, or its id'; link.style.minWidth = '28em';
-                const look = el('button', 'raised emby-button', 'Look it up'); look.type = 'button';
+                const look = el('button', 'lm-btn', 'Look it up'); look.type = 'button';
                 look.addEventListener('click', () => this.resolve(link.value));
                 paste.appendChild(link); paste.appendChild(look);
                 body.appendChild(paste);
@@ -351,7 +383,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 const r = el('tr');
                 [c.Title, c.Artist, c.Country, c.Date, scoreWords(c.Score) + (c.WeakFiles ? ', ' + plural(c.WeakFiles, 'file') + ' not fitting' : '')].forEach(v => r.appendChild(el('td', '', v || '')));
                 const td = el('td');
-                const b = el('button', 'raised emby-button', 'Look at this edition'); b.type = 'button';
+                const b = el('button', 'lm-btn', 'Look at this edition'); b.type = 'button';
                 b.addEventListener('click', () => this.preview(c.ReleaseId, null));
                 td.appendChild(b); r.appendChild(td);
                 t.appendChild(r);
@@ -412,14 +444,14 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             if (p.DuplicateCount > 0) {
                 box.appendChild(el('div', 'lm-small', p.DuplicateCount + (p.DuplicateCount === 1 ? ' file has' : ' files have') + ' the same name as a file already in the library. Nothing is changed until you choose, and Undo works for every choice.'));
                 const choices = el('div', 'lm-row');
-                const both = el('button', 'raised emby-button' + (policy === 'KeepBoth' ? ' button-submit' : ''), 'Keep both (number the new copies)'); both.type = 'button';
+                const both = el('button', 'lm-btn' + (policy === 'KeepBoth' ? ' lm-primary' : ''), 'Keep both (number the new copies)'); both.type = 'button';
                 both.addEventListener('click', () => this.preview(this.previewRelease, this.currentMapping(), 'KeepBoth'));
-                const replace = el('button', 'raised emby-button' + (policy === 'Replace' ? ' button-submit' : ''), 'Replace the old files (they are kept aside)'); replace.type = 'button';
+                const replace = el('button', 'lm-btn' + (policy === 'Replace' ? ' lm-primary' : ''), 'Replace the old files (they are kept aside)'); replace.type = 'button';
                 replace.addEventListener('click', () => this.preview(this.previewRelease, this.currentMapping(), 'Replace'));
                 choices.appendChild(both); choices.appendChild(replace);
                 if (p.DuplicateCount < (p.Files || []).length) {
                     // Some files are new: file only those and set the others aside.
-                    const skip = el('button', 'raised emby-button' + (policy === 'SkipExisting' ? ' button-submit' : ''), 'File only the new files (set the others aside)'); skip.type = 'button';
+                    const skip = el('button', 'lm-btn' + (policy === 'SkipExisting' ? ' lm-primary' : ''), 'File only the new files (set the others aside)'); skip.type = 'button';
                     skip.addEventListener('click', () => this.preview(this.previewRelease, this.currentMapping(), 'SkipExisting'));
                     choices.appendChild(skip);
                 }
@@ -447,13 +479,13 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             box.appendChild(t);
             box.appendChild(el('div', 'lm-note', 'A file in the wrong place? Change its disc and track number, then press \u201CUpdate the preview\u201D.'));
             const row = el('div', 'lm-row');
-            const update = el('button', 'raised emby-button', 'Update the preview'); update.type = 'button';
+            const update = el('button', 'lm-btn', 'Update the preview'); update.type = 'button';
             update.addEventListener('click', () => this.preview(this.previewRelease, this.currentMapping(), policy));
             const applyLabel = policy === 'KeepBoth' ? 'File the album and keep both copies'
                 : policy === 'Replace' ? 'File the album and replace the old files'
                     : policy === 'SkipExisting' ? 'File only the new files'
                         : 'File the album with this edition';
-            const apply = el('button', 'raised emby-button button-submit', applyLabel); apply.type = 'button';
+            const apply = el('button', 'lm-btn lm-primary', applyLabel); apply.type = 'button';
             apply.disabled = !p.CanApply;
             apply.addEventListener('click', () => {
                 const question = policy === 'Replace'
@@ -537,6 +569,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 q('#lmAlertTrouble').checked = !!c.AlertServiceTrouble;
                 q('#lmAlertPass').checked = !!c.AlertPassFinished;
                 q('#lmSaveNote').textContent = message || '';
+                this.setDirty(false);
             }).catch(() => { loading.hide(); toast({ type: 'error', text: 'Could not load the settings.' }); });
         }
 
@@ -552,7 +585,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 if (browseHeader) {
                     const row = el('div', 'lm-pathrow');
                     input.style.flex = '1 1 auto';
-                    const browse = el('button', 'raised emby-button', 'Browse...'); browse.type = 'button';
+                    const browse = el('button', 'lm-btn', 'Browse...'); browse.type = 'button';
                     browse.addEventListener('click', () => this.browseFolder(input, browseHeader));
                     row.appendChild(input); row.appendChild(browse);
                     wrap.appendChild(row);
@@ -572,7 +605,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             box.appendChild(el('div', 'lm-row')).appendChild(ask);
             const row = el('div', 'lm-row');
             if (lane.Id) { row.appendChild(el('span', 'lm-small', 'Lane id: ' + lane.Id + ' (never changes)')); }
-            const remove = el('button', 'raised emby-button', 'Remove this lane'); remove.type = 'button';
+            const remove = el('button', 'lm-btn', 'Remove this lane'); remove.type = 'button';
             row.appendChild(remove);
             box.appendChild(row);
             holder.appendChild(box);

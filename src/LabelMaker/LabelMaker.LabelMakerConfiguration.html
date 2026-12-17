@@ -1,123 +1,223 @@
 <div is="emby-scroller" class="view flex flex-direction-column scrollFrameY flex-grow" data-horizontal="false" data-forcescrollbar="true" data-centerfocus="true" data-bindheader="true" data-controller="__plugin/LabelMakerConfigurationjs" data-title="Label Maker">
     <style>
-        .lm-tiles { display: flex; flex-wrap: wrap; gap: 1em; margin: 1.5em 0; }
-        .lm-tile { flex: 1 1 110px; padding: 1em; border-radius: .4em; background: rgba(128,128,128,.15); border-left: .35em solid #888; }
-        .lm-tile .lm-count { font-size: 2em; line-height: 1.1; }
-        .lm-tile .lm-label { opacity: .8; }
-        .lm-review { border-left-color: #ffb300; }
-        .lm-ready { border-left-color: #00a4dc; }
-        .lm-done { border-left-color: #43a047; }
-        .lm-failed { border-left-color: #e53935; }
-        .lm-banner { padding: .8em 1em; border-radius: .4em; background: rgba(255,179,0,.15); margin-bottom: 1em; }
-        .lm-bad { padding: .8em 1em; border-radius: .4em; background: rgba(229,57,53,.18); margin: .6em 0; }
-        .lm-card { background: rgba(128,128,128,.12); border: 1px solid rgba(128,128,128,.28); border-radius: .6em; padding: 1.2em 1.5em; margin: 1.2em 0; }
-        .lm-card h3 { margin: 0 0 .8em 0; padding-bottom: .5em; border-bottom: 1px solid rgba(128,128,128,.28); }
-        .lm-note { opacity: .8; margin: .8em 0; }
-        .lm-table { width: 100%; border-collapse: collapse; table-layout: auto; }
-        .lm-table th, .lm-table td { text-align: left; padding: .5em .6em; vertical-align: top; border-bottom: 1px solid rgba(128,128,128,.25); overflow-wrap: anywhere; }
-        .lm-table input.lm-num { width: 4.5em; }
-        .lm-table td button { white-space: nowrap; min-width: 5em; }
-        .lm-pill { display: inline-block; padding: .1em .6em; border-radius: 1em; font-size: .85em; color: #fff; background: #888; white-space: nowrap; }
-        .lm-pill.s-NeedsReview, .lm-pill.s-NoMatch, .lm-pill.s-Warning { background: #f9a825; color: #222; }
-        .lm-pill.s-Ready, .lm-pill.s-Info { background: #00a4dc; }
-        .lm-pill.s-Done, .lm-pill.s-Ok { background: #43a047; }
-        .lm-pill.s-Failed, .lm-pill.s-Error { background: #e53935; }
-        .lm-pill.s-Skipped, .lm-pill.s-Duplicate, .lm-pill.s-Waiting, .lm-pill.s-Applying { background: #78909c; }
-        .lm-filters { display: flex; flex-wrap: wrap; gap: 1em; align-items: flex-end; }
-        .lm-filters > div { flex: 1 1 180px; }
-        .lm-row { display: flex; flex-wrap: wrap; gap: .5em; align-items: center; margin: .6em 0; }
-        .lm-lane { border: 1px solid rgba(128,128,128,.35); border-radius: .5em; padding: .8em 1em; margin: .8em 0; }
+        .lmRoot {
+            --lm-accent: hsl(var(--theme-primary-color-hue, 116) var(--theme-primary-color-saturation, 41%) var(--theme-primary-color-lightness, 50%));
+            --lm-line: var(--line-background, hsla(0, 0%, 50%, .25));
+            --lm-card: hsla(var(--card-background-hue, 240), var(--card-background-saturation, 14%), var(--card-background-lightness, 95%), .75);
+            --lm-dim: .62;
+            max-width: 66em;
+            margin: 0 auto;
+            padding-bottom: 6em;
+        }
+        .lmRoot * { box-sizing: border-box; }
+        .lmRoot h1, .lmRoot h2, .lmRoot h3, .lmRoot h4, .lmRoot p { margin: 0; }
+        .lm-hero { padding: .4em 0 1em; }
+        .lm-hero h1 { font-size: 2em; font-weight: 700; letter-spacing: -.01em; }
+        .lm-sub { opacity: var(--lm-dim); font-size: .95em; line-height: 1.45; }
+        .lm-hero .lm-sub { margin-top: .3em; font-size: 1.05em; }
+
+        /* mode banner */
+        .lm-mode { display: flex; align-items: center; gap: 1em; flex-wrap: wrap; padding: .9em 1.1em; border-radius: 14px; border: 1px solid var(--lm-line); margin-bottom: 1.1em; }
+        .lm-mode[data-mode="dry"] { background: hsla(38, 95%, 52%, .16); border-color: hsla(38, 95%, 45%, .5); }
+        .lm-mode[data-mode="live"] { background: hsla(140, 55%, 42%, .15); border-color: hsla(140, 55%, 38%, .5); }
+        .lm-mode[data-mode="paused"] { background: hsla(0, 0%, 50%, .14); }
+        .lm-mode-icon { font-size: 1.8em; line-height: 1; }
+        .lm-mode-text { flex: 1; min-width: 14em; }
+        .lm-mode-text strong { display: block; font-size: 1.05em; margin-bottom: .15em; }
+        .lm-mode-text span { opacity: .8; font-size: .92em; line-height: 1.4; }
+        .lm-mode label { display: flex; align-items: center; gap: .6em; font-weight: 600; cursor: pointer; white-space: nowrap; }
+        .lm-note-banner { padding: .8em 1em; border-radius: 12px; background: hsla(38, 95%, 52%, .14); border: 1px solid hsla(38, 95%, 45%, .4); margin-bottom: 1em; line-height: 1.45; }
+        .lm-note-banner.hide { display: none; }
+
+        /* stat tiles */
+        .lm-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr)); gap: .8em; margin: 0 0 1.4em; }
+        .lm-tile { background: var(--lm-card); border: 1px solid var(--lm-line); border-radius: 14px; padding: .85em 1em; text-align: left; color: inherit; font: inherit; border-top: 3px solid var(--lm-line); }
+        button.lm-tile { cursor: pointer; }
+        button.lm-tile:hover { border-color: var(--lm-accent); }
+        .lm-tile .lm-count { font-size: 1.7em; font-weight: 700; line-height: 1.15; }
+        .lm-tile .lm-label { font-size: .78em; text-transform: uppercase; letter-spacing: .06em; opacity: var(--lm-dim); font-weight: 600; margin-top: .15em; }
+        .lm-review { border-top-color: hsl(38, 95%, 50%); }
+        .lm-ready { border-top-color: hsl(199, 90%, 48%); }
+        .lm-done { border-top-color: hsl(140, 60%, 42%); }
+        .lm-failed { border-top-color: hsl(4, 75%, 52%); }
+
+        /* tabs */
+        .lm-tabs { display: flex; gap: .3em; border-bottom: 1px solid var(--lm-line); margin-bottom: 1.3em; overflow-x: auto; scrollbar-width: none; }
+        .lm-tab { appearance: none; background: none; border: 0; border-bottom: 3px solid transparent; color: inherit; font: inherit; font-weight: 600; padding: .75em 1.1em; cursor: pointer; opacity: var(--lm-dim); white-space: nowrap; display: flex; align-items: center; gap: .5em; margin-bottom: -1px; }
+        .lm-tab:hover { opacity: 1; }
+        .lm-tab[aria-selected="true"] { opacity: 1; border-bottom-color: var(--lm-accent); }
+        .lm-count-badge { background: var(--lm-accent); color: #fff; border-radius: 1em; font-size: .78em; padding: .1em .55em; min-width: 1.7em; text-align: center; }
+        .lm-count-badge[hidden] { display: none; }
+
+        /* cards */
+        .lm-card { background: var(--lm-card); border: 1px solid var(--lm-line); border-radius: 16px; padding: 1.15em 1.25em; margin: 0 0 1em; }
+        .lm-card h3 { font-size: 1.12em; font-weight: 700; margin-bottom: .35em; }
+        .lm-card h4 { font-size: 1em; font-weight: 700; margin: 1.1em 0 .5em; }
+        .lm-card .fieldDescription, .lm-hint { opacity: var(--lm-dim); font-size: .9em; line-height: 1.5; margin: .35em 0 .9em; max-width: 60em; }
+        .lm-note { opacity: var(--lm-dim); margin: .8em 0; line-height: 1.45; }
+        .lm-bad { padding: .7em 1em; border-radius: 10px; background: hsla(4, 75%, 52%, .15); border: 1px solid hsla(4, 75%, 45%, .4); margin: .6em 0; line-height: 1.45; }
+        .lm-small { font-size: .9em; opacity: .85; }
+        .lm-good { color: hsl(140, 55%, 45%); font-weight: 600; }
+        .lm-row { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; margin: .7em 0; }
+        .lm-checks div { margin: .25em 0; }
+        .lm-lanes { display: grid; grid-template-columns: repeat(auto-fill, minmax(18em, 1fr)); gap: .8em; }
+        .lm-lane { border: 1px solid var(--lm-line); border-radius: 12px; padding: .8em 1em; background: hsla(0, 0%, 50%, .06); }
+        .lm-lane > div:first-child { font-weight: 700; }
+        #lmLaneRows .lm-lane { margin: .8em 0; }
         .lm-lane .lm-lanefields { display: flex; flex-wrap: wrap; gap: 1em; }
         .lm-lane .lm-lanefields > div { flex: 1 1 260px; }
         .lm-pathrow { display: flex; gap: .5em; align-items: center; }
-        .lm-pathrow input { min-width: 0; }
+
+        /* tables become a clean list */
+        .lm-table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid var(--lm-line); border-radius: 14px; overflow: hidden; background: var(--lm-card); margin: .6em 0; }
+        .lm-table th { text-align: left; font-size: .75em; text-transform: uppercase; letter-spacing: .06em; opacity: var(--lm-dim); font-weight: 600; padding: .7em .9em; background: hsla(0, 0%, 50%, .07); }
+        .lm-table td { text-align: left; padding: .65em .9em; vertical-align: top; border-top: 1px solid var(--lm-line); overflow-wrap: anywhere; }
+        .lm-table tr:hover td { background: hsla(0, 0%, 50%, .05); }
+        .lm-table input.lm-num { width: 4.5em; padding: .4em .5em; }
+        .lm-table td button { white-space: nowrap; }
+        .lm-pill { display: inline-block; padding: .1em .65em; border-radius: 1em; font-size: .82em; font-weight: 600; color: #fff; background: #888; white-space: nowrap; }
+        .lm-pill.s-NeedsReview, .lm-pill.s-NoMatch, .lm-pill.s-Warning { background: hsl(38, 95%, 50%); color: #222; }
+        .lm-pill.s-Ready, .lm-pill.s-Info { background: hsl(199, 90%, 42%); }
+        .lm-pill.s-Done, .lm-pill.s-Ok { background: hsl(140, 55%, 38%); }
+        .lm-pill.s-Failed, .lm-pill.s-Error { background: hsl(4, 70%, 48%); }
+        .lm-pill.s-Skipped, .lm-pill.s-Duplicate, .lm-pill.s-Waiting, .lm-pill.s-Applying { background: #78909c; }
+        .lm-toolbar { display: flex; flex-wrap: wrap; gap: .8em 1.2em; align-items: flex-end; margin-bottom: 1em; }
+        .lm-toolbar > div { flex: 1 1 13em; }
+        .lm-toolbar > div.lm-fit { flex: 0 0 auto; }
         .lm-pager { display: flex; gap: 1em; align-items: center; margin: 1em 0; }
-        .lm-good { color: #66bb6a; }
-        .lm-small { font-size: .9em; opacity: .85; }
-        .lm-checks div { margin: .25em 0; }
-        .localnav { display: flex; flex-wrap: wrap; gap: .5em; margin: 1em 0 1.4em 0; padding-bottom: 1em; border-bottom: 1px solid rgba(128,128,128,.3); }
-        .localnav .nav-button { margin: 0; padding: .6em 1.4em; border-radius: .5em; background: rgba(128,128,128,.18); font-weight: 500; }
-        .localnav .nav-button:hover { background: rgba(128,128,128,.32); }
-        .localnav .nav-button.ui-btn-active { background: #00a4dc; color: #fff; }
-        .lmRoot .checkboxContainer { display: block; margin: 1.1em 0; }
-        .lmRoot .checkboxContainer > .fieldDescription { margin: .35em 0 0 0; }
-        .lmRoot .lm-card .fieldDescription { margin-top: .3em; max-width: 60em; }
-        .lmRoot form { max-width: none; }
-        .lmRoot textarea { width: 100%; box-sizing: border-box; font-family: monospace; }
-        @media (max-width: 900px) { .lm-table, .lm-table tbody { display: block; } .lm-table tr { display: block; padding: .6em 0; border-bottom: 1px solid rgba(128,128,128,.25); } .lm-table tr:first-child { display: none; } .lm-table td { display: block; border: 0; padding: .15em .2em; } }
+
+        /* fields */
+        .lm-field { margin-top: .9em; }
+        .lm-field > label, .lm-label-t { display: block; font-size: .85em; font-weight: 600; margin-bottom: .35em; }
+        .lmRoot input[type="text"], .lmRoot input[type="number"], .lmRoot select, .lmRoot textarea { width: 100%; padding: .65em .8em; border-radius: 10px; border: 1px solid var(--lm-line); background: hsla(0, 0%, 50%, .08); color: inherit; font: inherit; }
+        .lmRoot input[type="number"] { max-width: 14em; }
+        .lmRoot input:focus, .lmRoot select:focus, .lmRoot textarea:focus { outline: 2px solid var(--lm-accent); outline-offset: 1px; }
+        .lmRoot select { appearance: auto; }
+        .lmRoot select option { background-color: Canvas; color: CanvasText; }
+        .lmRoot textarea { font-family: monospace; }
+        .lm-pathrow input { min-width: 0; }
+
+        /* buttons */
+        .lm-btn { appearance: none; border: 1px solid var(--lm-line); background: hsla(0, 0%, 50%, .12); color: inherit; font: inherit; font-weight: 600; padding: .6em 1.2em; border-radius: 10px; cursor: pointer; }
+        .lm-btn:hover:not(:disabled) { border-color: var(--lm-accent); }
+        .lm-btn:disabled { opacity: .4; cursor: default; }
+        .lm-btn.lm-primary { background: var(--lm-accent); border-color: var(--lm-accent); color: #fff; }
+        .lm-btn:focus-visible, .lm-tab:focus-visible, .lm-switch:focus-visible { outline: 2px solid var(--lm-accent); outline-offset: 2px; }
+
+        /* switch rows */
+        .lm-switch { appearance: none; -webkit-appearance: none; width: 2.7em; height: 1.55em; border-radius: 1em; background: hsla(0, 0%, 50%, .4); position: relative; cursor: pointer; flex: none; transition: background .15s; border: 0; margin: 0; padding: 0; }
+        .lm-switch::after { content: ""; position: absolute; top: .2em; left: .2em; width: 1.15em; height: 1.15em; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .4); transition: transform .15s; }
+        .lm-switch:checked { background: var(--lm-accent); }
+        .lm-switch:checked::after { transform: translateX(1.15em); }
+        .lm-srow { display: flex; align-items: center; gap: 1em; padding: .8em 0; border-top: 1px solid var(--lm-line); }
+        .lm-srow:first-of-type { border-top: 0; }
+        .lm-srow .lm-grow { flex: 1; min-width: 0; }
+        .lm-srow .lm-title { font-weight: 600; }
+        .lm-srow .lm-sub { margin-top: .15em; }
+        .lm-grow { flex: 1; min-width: 0; }
+
+        /* sticky save bar */
+        .lm-savebar { position: sticky; bottom: .8em; z-index: 5; display: flex; align-items: center; gap: .8em; margin-top: 1.6em; padding: .75em 1em; border-radius: 14px; border: 1px solid var(--lm-line); background: hsla(var(--background-hue, 0), var(--background-saturation, 0%), var(--background-lightness, 100%), .94); box-shadow: 0 6px 24px rgba(0, 0, 0, .22); backdrop-filter: blur(8px); }
+        .lm-dirty { display: inline-flex; align-items: center; gap: .5em; font-size: .92em; opacity: .85; }
+        .lm-dirty::before { content: ""; width: .6em; height: .6em; border-radius: 50%; background: hsl(140, 60%, 42%); }
+        .lm-dirty[data-dirty="true"] { opacity: 1; font-weight: 600; }
+        .lm-dirty[data-dirty="true"]::before { background: hsl(38, 95%, 50%); }
+
+        .lmRoot .hide { display: none; }
+        @media (max-width: 900px) {
+            .lm-table.lm-stack, .lm-table.lm-stack tbody { display: block; }
+            .lm-table.lm-stack tr { display: block; padding: .6em 0; border-top: 1px solid var(--lm-line); }
+            .lm-table.lm-stack tr:first-child { display: none; }
+            .lm-table.lm-stack td { display: block; border: 0; padding: .15em .9em; }
+            .lm-savebar { bottom: 5.2em; flex-wrap: wrap; }
+        }
     </style>
     <div class="scrollSlider flex-direction-column padded-left padded-left-page padded-right padded-top-page padded-bottom-page">
-        <div class="readOnlyContent auto-center lmRoot" style="max-width: 1200px;">
-            <h1 class="pageTitle">Label Maker</h1>
+        <div class="readOnlyContent auto-center lmRoot">
+            <div class="lm-hero">
+                <h1>Label Maker</h1>
+                <p class="lm-sub">New downloads are matched on MusicBrainz, tagged, renamed and filed into your library.</p>
+            </div>
 
-            <div data-role="controlgroup" data-type="horizontal" class="localnav">
-                <a is="emby-linkbutton" class="nav-button ui-btn-active" href="#" data-role="button" data-target="lmDashPage">Dashboard</a>
-                <a is="emby-linkbutton" class="nav-button" href="#" data-role="button" data-target="lmAlbumsPage">Albums</a>
-                <a is="emby-linkbutton" class="nav-button" href="#" data-role="button" data-target="lmSettingsPage">Settings</a>
+            <div class="lm-mode" id="lmMode" data-mode="dry">
+                <div class="lm-mode-icon" id="lmModeIcon" aria-hidden="true">&#129514;</div>
+                <div class="lm-mode-text">
+                    <strong id="lmModeTitle">Dry run is on</strong>
+                    <span id="lmModeText">Albums are matched and shown as Ready, but nothing is filed by itself.</span>
+                </div>
+                <button type="button" id="lmPause" class="lm-btn"><span>Pause</span></button>
+                <label><span>Dry run</span><input type="checkbox" class="lm-switch" id="lmDrySwitch" /></label>
+            </div>
+
+            <div class="lm-tabs" role="tablist">
+                <button type="button" class="lm-tab" role="tab" data-target="lmDashPage" aria-selected="true">Dashboard</button>
+                <button type="button" class="lm-tab" role="tab" data-target="lmAlbumsPage" aria-selected="false">Albums <span class="lm-count-badge" id="lmAlbumsBadge" hidden>0</span></button>
+                <button type="button" class="lm-tab" role="tab" data-target="lmSettingsPage" aria-selected="false">Settings</button>
             </div>
 
             <!-- ============================== Dashboard ============================== -->
             <div id="lmDashPage">
-                <div class="lm-banner" id="lmBanner"></div>
+                <div class="lm-note-banner" id="lmBanner"></div>
                 <div class="lm-tiles" id="lmTiles"></div>
 
                 <div class="lm-card">
                     <h3>Lanes</h3>
-                    <div id="lmLanes" class="fieldDescription">Loading...</div>
-                    <div class="fieldDescription" id="lmLastPass" style="margin-top: 1em;"></div>
+                    <div id="lmLanes" class="lm-lanes">Loading...</div>
+                    <div class="fieldDescription" id="lmLastPass" style="margin: 1em 0 0;"></div>
                 </div>
 
                 <div class="lm-card">
                     <h3>Check the inbox</h3>
-                    <div class="fieldDescription">Label Maker looks at every inbox on its own (how often is set in Settings &gt; Checking). Use these buttons to look right now or to stop for a while.</div>
-                    <div class="lm-row" style="margin-top: 1em;">
-                        <button is="emby-button" type="button" id="lmRun" class="raised button-submit"><span>Check inbox now</span></button>
-                        <button is="emby-button" type="button" id="lmPause" class="raised"><span>Pause</span></button>
-                        <button is="emby-button" type="button" id="lmDryToggle" class="raised"><span>Turn dry run off</span></button>
+                    <div class="fieldDescription">Label Maker looks at every inbox on its own (how often is set in Settings &gt; Checking). Use this button to look right now.</div>
+                    <div class="lm-row">
+                        <button type="button" id="lmRun" class="lm-btn lm-primary"><span>Check inbox now</span></button>
+                        <span class="fieldDescription" id="lmRunNote" style="margin: 0;"></span>
                     </div>
-                    <div class="fieldDescription" id="lmRunNote"></div>
                 </div>
 
                 <div class="lm-card">
                     <h3>Folder health check</h3>
                     <div class="fieldDescription">Tries what Label Maker really does in each lane (opens the folders, creates, renames and deletes a small test file, looks at the free space) as the account Emby runs as, and says what to fix.</div>
-                    <div class="lm-row"><button is="emby-button" type="button" id="lmHealthBtn" class="raised"><span>Check the folders</span></button></div>
+                    <div class="lm-row"><button type="button" id="lmHealthBtn" class="lm-btn"><span>Check the folders</span></button></div>
                     <div id="lmHealth" class="lm-checks"></div>
                 </div>
             </div>
 
             <!-- ============================== Albums ============================== -->
             <div id="lmAlbumsPage" class="hide">
-                <div class="lm-card">
-                    <div class="lm-filters">
-                        <div>
-                            <select is="emby-select" id="lmFState" label="Show:">
-                                <option value="NeedsReview,NoMatch,Failed,Duplicate">Needs my attention</option>
-                                <option value="NeedsReview">Needs review</option>
-                                <option value="NoMatch">No match found</option>
-                                <option value="Ready">Ready (dry run)</option>
-                                <option value="Waiting">Waiting</option>
-                                <option value="Failed">Failed</option>
-                                <option value="Duplicate">Already in the library</option>
-                                <option value="Skipped">Skipped or discarded</option>
-                                <option value="Done">Filed</option>
-                                <option value="">Everything</option>
-                            </select>
-                        </div>
-                        <div>
-                            <select is="emby-select" id="lmFLane" label="Lane:"><option value="">All lanes</option></select>
-                        </div>
-                        <div><input is="emby-input" type="text" id="lmFText" label="Artist or album contains:" /></div>
-                        <div><button is="emby-button" type="button" id="lmFApply" class="raised"><span>Show</span></button></div>
+                <div class="lm-toolbar">
+                    <div>
+                        <label class="lm-label-t" for="lmFState">Show</label>
+                        <select id="lmFState">
+                            <option value="NeedsReview,NoMatch,Failed,Duplicate">Needs my attention</option>
+                            <option value="NeedsReview">Needs review</option>
+                            <option value="NoMatch">No match found</option>
+                            <option value="Ready">Ready (dry run)</option>
+                            <option value="Waiting">Waiting</option>
+                            <option value="Failed">Failed</option>
+                            <option value="Duplicate">Already in the library</option>
+                            <option value="Skipped">Skipped or discarded</option>
+                            <option value="Done">Filed</option>
+                            <option value="">Everything</option>
+                        </select>
                     </div>
+                    <div>
+                        <label class="lm-label-t" for="lmFLane">Lane</label>
+                        <select id="lmFLane"><option value="">All lanes</option></select>
+                    </div>
+                    <div>
+                        <label class="lm-label-t" for="lmFText">Artist or album contains</label>
+                        <input type="text" id="lmFText" />
+                    </div>
+                    <div class="lm-fit"><button type="button" id="lmFApply" class="lm-btn lm-primary"><span>Show</span></button></div>
                 </div>
 
-                <div id="lmAlbumTotal" class="fieldDescription"></div>
-                <table class="lm-table" id="lmAlbumTable"></table>
+                <div id="lmAlbumTotal" class="lm-sub"></div>
+                <table class="lm-table lm-stack" id="lmAlbumTable"></table>
                 <div class="lm-pager">
-                    <button is="emby-button" type="button" id="lmPrev" class="raised"><span>Previous</span></button>
-                    <span id="lmPageInfo" class="fieldDescription"></span>
-                    <button is="emby-button" type="button" id="lmNext" class="raised"><span>Next</span></button>
+                    <button type="button" id="lmPrev" class="lm-btn"><span>Previous</span></button>
+                    <span id="lmPageInfo" class="lm-sub"></span>
+                    <button type="button" id="lmNext" class="lm-btn"><span>Next</span></button>
                 </div>
 
                 <div class="lm-card hide" id="lmDetail">
@@ -135,85 +235,90 @@
                         <h3>Lanes</h3>
                         <div class="fieldDescription">A lane is one inbox folder (where downloads arrive) and the library folder its albums are filed into. Deleting a lane never touches any file. Use full paths: a drive letter such as <b>D:\Music Inbox</b> or a network path such as <b>\\nas\music</b>. A network path is the safer choice when Emby runs as a service. Two lanes cannot share an inbox, and an inbox cannot be inside a library folder.</div>
                         <div id="lmLaneRows"></div>
-                        <div class="lm-row"><button is="emby-button" type="button" id="lmAddLane" class="raised"><span>Add a lane</span></button></div>
+                        <div class="lm-row"><button type="button" id="lmAddLane" class="lm-btn"><span>Add a lane</span></button></div>
                     </div>
 
                     <div class="lm-card">
                         <h3>Checking</h3>
-                        <div class="checkboxContainer">
-                            <label><input is="emby-checkbox" type="checkbox" id="lmDryRun" /><span>Dry run (nothing is filed automatically)</span></label>
-                            <div class="fieldDescription">While this is on, Label Maker matches albums and shows them as Ready, but moves and changes no file by itself. Your own choices on the Albums tab are still carried out. Switch it off when the Ready list looks right.</div>
+                        <div class="lm-srow">
+                            <div class="lm-grow"><div class="lm-title">Dry run (nothing is filed automatically)</div>
+                                <div class="lm-sub">While this is on, Label Maker matches albums and shows them as Ready, but moves and changes no file by itself. Your own choices on the Albums tab are still carried out. Switch it off when the Ready list looks right.</div></div>
+                            <input type="checkbox" class="lm-switch" id="lmDryRun" aria-label="Dry run" />
                         </div>
-                        <div class="checkboxContainer">
-                            <label><input is="emby-checkbox" type="checkbox" id="lmPaused" /><span>Paused</span></label>
-                            <div class="fieldDescription">While paused nothing is looked at or changed. Folder problems are still reported to your phone.</div>
+                        <div class="lm-srow">
+                            <div class="lm-grow"><div class="lm-title">Paused</div>
+                                <div class="lm-sub">While paused nothing is looked at or changed. Folder problems are still reported to your phone.</div></div>
+                            <input type="checkbox" class="lm-switch" id="lmPaused" aria-label="Paused" />
                         </div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="1" min="15" max="3600" id="lmPassSeconds" label="Look at the inboxes every (seconds):" />
-                            <div class="fieldDescription">Between 15 and 3600. The change takes effect after the current wait.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="1" min="10" max="3600" id="lmStableSeconds" label="An album is finished downloading after its files stay unchanged for (seconds):" />
-                            <div class="fieldDescription">Between 10 and 3600. A folder with a download still in progress is never touched.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="1" min="1" max="200" id="lmMaxPerPass" label="Albums handled per check:" />
-                            <div class="fieldDescription">A big drop of music is worked through in pieces, oldest first.</div></div>
+                        <div class="lm-field"><label for="lmPassSeconds">Look at the inboxes every (seconds)</label><input type="number" step="1" min="15" max="3600" id="lmPassSeconds" />
+                            <div class="lm-hint">Between 15 and 3600. The change takes effect after the current wait.</div></div>
+                        <div class="lm-field"><label for="lmStableSeconds">An album is finished downloading after its files stay unchanged for (seconds)</label><input type="number" step="1" min="10" max="3600" id="lmStableSeconds" />
+                            <div class="lm-hint">Between 10 and 3600. A folder with a download still in progress is never touched.</div></div>
+                        <div class="lm-field"><label for="lmMaxPerPass">Albums handled per check</label><input type="number" step="1" min="1" max="200" id="lmMaxPerPass" />
+                            <div class="lm-hint">A big drop of music is worked through in pieces, oldest first.</div></div>
                     </div>
 
                     <div class="lm-card">
                         <h3>Matching</h3>
                         <div class="fieldDescription">How sure Label Maker has to be before it files an album without asking. The defaults were measured on a real library of 287 albums, where nearly every album filed by itself was the right one.</div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="0.01" min="0.5" max="1" id="lmAuto" label="File by itself at or above (0.50 to 1.00):" />
-                            <div class="fieldDescription">A match scores 1.00 when every file fits perfectly. Lower this and more albums are filed without you; raise it and more wait for review.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="0.01" min="0.3" max="0.95" id="lmReview" label="Suggest for review at or above (0.30 to 0.95):" />
-                            <div class="fieldDescription">Below this Label Maker says it found no match.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="0.01" min="0.1" max="0.9" id="lmMinFile" label="A file fits a track at or above (0.10 to 0.90):" />
-                            <div class="fieldDescription">One file that fits no track poorly keeps the whole album out of automatic filing.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="0.01" min="0" max="0.3" id="lmMargin" label="Other editions count as equally good within (0 to 0.30):" />
-                            <div class="fieldDescription">When two different editions score this close, a person picks.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="number" step="1" min="1" max="10" id="lmGroups" label="Albums to check per MusicBrainz search (1 to 10):" /></div>
-                        <div class="checkboxContainer">
-                            <label><input is="emby-checkbox" type="checkbox" id="lmSameRec" /><span>Editions must also be the same recordings</span></label>
-                            <div class="fieldDescription">Off (recommended): editions that list the same titles in the same places are treated as the same album, so a remaster does not need your decision. On: only editions with the very same recordings count as the same, and remasters go to review.</div>
+                        <div class="lm-field"><label for="lmAuto">File by itself at or above (0.50 to 1.00)</label><input type="number" step="0.01" min="0.5" max="1" id="lmAuto" />
+                            <div class="lm-hint">A match scores 1.00 when every file fits perfectly. Lower this and more albums are filed without you; raise it and more wait for review.</div></div>
+                        <div class="lm-field"><label for="lmReview">Suggest for review at or above (0.30 to 0.95)</label><input type="number" step="0.01" min="0.3" max="0.95" id="lmReview" />
+                            <div class="lm-hint">Below this Label Maker says it found no match.</div></div>
+                        <div class="lm-field"><label for="lmMinFile">A file fits a track at or above (0.10 to 0.90)</label><input type="number" step="0.01" min="0.1" max="0.9" id="lmMinFile" />
+                            <div class="lm-hint">One file that fits no track poorly keeps the whole album out of automatic filing.</div></div>
+                        <div class="lm-field"><label for="lmMargin">Other editions count as equally good within (0 to 0.30)</label><input type="number" step="0.01" min="0" max="0.3" id="lmMargin" />
+                            <div class="lm-hint">When two different editions score this close, a person picks.</div></div>
+                        <div class="lm-field"><label for="lmGroups">Albums to check per MusicBrainz search (1 to 10)</label><input type="number" step="1" min="1" max="10" id="lmGroups" /></div>
+                        <div class="lm-srow" style="margin-top: .6em;">
+                            <div class="lm-grow"><div class="lm-title">Editions must also be the same recordings</div>
+                                <div class="lm-sub">Off (recommended): editions that list the same titles in the same places are treated as the same album, so a remaster does not need your decision. On: only editions with the very same recordings count as the same, and remasters go to review.</div></div>
+                            <input type="checkbox" class="lm-switch" id="lmSameRec" aria-label="Editions must also be the same recordings" />
                         </div>
-                        <div class="inputContainer"><input is="emby-input" type="text" id="lmCountries" label="Preferred countries, best first:" />
-                            <div class="fieldDescription">Two-letter codes such as US, XW (worldwide), GB. Used to pick one edition when several fit identically.</div></div>
-                        <div class="inputContainer"><input is="emby-input" type="text" id="lmContact" label="Your email or web address for MusicBrainz (optional):" />
-                            <div class="fieldDescription">Added to the name Label Maker gives MusicBrainz, so they can reach you if something goes wrong. Takes effect after Emby restarts. Only artist, album and track names are ever sent to MusicBrainz.</div></div>
+                        <div class="lm-field"><label for="lmCountries">Preferred countries, best first</label><input type="text" id="lmCountries" />
+                            <div class="lm-hint">Two-letter codes such as US, XW (worldwide), GB. Used to pick one edition when several fit identically.</div></div>
+                        <div class="lm-field"><label for="lmContact">Your email or web address for MusicBrainz (optional)</label><input type="text" id="lmContact" />
+                            <div class="lm-hint">Added to the name Label Maker gives MusicBrainz, so they can reach you if something goes wrong. Takes effect after Emby restarts. Only artist, album and track names are ever sent to MusicBrainz.</div></div>
                     </div>
 
                     <div class="lm-card">
                         <h3>Naming and tags</h3>
                         <div class="fieldDescription">By default files are named exactly the way MusicBrainz Picard's stock script names them (Artist/Album/01 Title).</div>
-                        <div class="inputContainer" style="margin-top: 1em;">
-                            <label class="inputLabel inputLabelUnfocused" for="lmScript">Picard file naming script (leave empty for the stock script):</label>
-                            <textarea is="emby-textarea" id="lmScript" rows="6" class="emby-textarea"></textarea>
-                            <div class="fieldDescription">Supports the parts of Picard's scripting that file naming needs: $if, $if2, $and, $or, $gt, $num and the usual %variables%.</div>
+                        <div class="lm-field">
+                            <label for="lmScript">Picard file naming script (leave empty for the stock script)</label>
+                            <textarea id="lmScript" rows="6"></textarea>
+                            <div class="lm-hint">Supports the parts of Picard's scripting that file naming needs: $if, $if2, $and, $or, $gt, $num and the usual %variables%.</div>
                         </div>
-                        <div class="selectContainer"><select is="emby-select" id="lmId3" label="ID3 version for MP3 files:"><option value="4">2.4 (Picard's default)</option><option value="3">2.3</option></select></div>
-                        <div class="checkboxContainer">
-                            <label><input is="emby-checkbox" type="checkbox" id="lmId3v1" /><span>Keep an ID3v1 tag on MP3 files</span></label>
-                            <div class="fieldDescription">Picard writes one by default. Other tags in the files, such as lyrics, ratings and ReplayGain, are never touched.</div>
+                        <div class="lm-field"><label for="lmId3">ID3 version for MP3 files</label><select id="lmId3"><option value="4">2.4 (Picard's default)</option><option value="3">2.3</option></select></div>
+                        <div class="lm-srow" style="margin-top: .6em;">
+                            <div class="lm-grow"><div class="lm-title">Keep an ID3v1 tag on MP3 files</div>
+                                <div class="lm-sub">Picard writes one by default. Other tags in the files, such as lyrics, ratings and ReplayGain, are never touched.</div></div>
+                            <input type="checkbox" class="lm-switch" id="lmId3v1" aria-label="Keep an ID3v1 tag on MP3 files" />
                         </div>
-                        <div class="checkboxContainer">
-                            <label><input is="emby-checkbox" type="checkbox" id="lmCover" /><span>Download cover art for albums that have none</span></label>
-                            <div class="fieldDescription">After an album is filed, if its library folder has no cover image, Label Maker asks the Cover Art Archive (coverartarchive.org) for the release's front cover and saves it as cover.jpg next to the music. Only the album's MusicBrainz id is sent. A cover that came with the download or is already in the library is never replaced, and Undo removes the one it added.</div>
+                        <div class="lm-srow">
+                            <div class="lm-grow"><div class="lm-title">Download cover art for albums that have none</div>
+                                <div class="lm-sub">After an album is filed, if its library folder has no cover image, Label Maker asks the Cover Art Archive (coverartarchive.org) for the release's front cover and saves it as cover.jpg next to the music. Only the album's MusicBrainz id is sent. A cover that came with the download or is already in the library is never replaced, and Undo removes the one it added.</div></div>
+                            <input type="checkbox" class="lm-switch" id="lmCover" aria-label="Download cover art for albums that have none" />
                         </div>
                     </div>
 
                     <div class="lm-card">
                         <h3>Phone alerts</h3>
                         <div class="fieldDescription">Label Maker tells the Embidextrous app through Emby itself (no outside service). The app decides which alerts you see and when; these switches decide what the server sends at all. An alert that is off is neither sent nor kept in the catch-up list.</div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertMaster" /><span>Send phone alerts</span></label></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertReview" /><span>Albums need review</span></label></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertFailed" /><span>An album failed</span></label></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertLane" /><span>A lane has a problem (and when it is fixed)</span></label></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertApplied" /><span>Albums were filed automatically</span></label>
-                            <div class="fieldDescription">Off by default: after a big drop it is a lot of alerts. In dry run it says what would have been filed.</div></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertTrouble" /><span>Music lookups are stuck (and when they work again)</span></label>
-                            <div class="fieldDescription">Sent when MusicBrainz has not answered for 15 minutes while albums are waiting.</div></div>
-                        <div class="checkboxContainer"><label><input is="emby-checkbox" type="checkbox" id="lmAlertPass" /><span>A check I started finished</span></label></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">Send phone alerts</div></div><input type="checkbox" class="lm-switch" id="lmAlertMaster" aria-label="Send phone alerts" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">Albums need review</div></div><input type="checkbox" class="lm-switch" id="lmAlertReview" aria-label="Albums need review" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">An album failed</div></div><input type="checkbox" class="lm-switch" id="lmAlertFailed" aria-label="An album failed" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">A lane has a problem (and when it is fixed)</div></div><input type="checkbox" class="lm-switch" id="lmAlertLane" aria-label="A lane has a problem" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">Albums were filed automatically</div>
+                            <div class="lm-sub">Off by default: after a big drop it is a lot of alerts. In dry run it says what would have been filed.</div></div><input type="checkbox" class="lm-switch" id="lmAlertApplied" aria-label="Albums were filed automatically" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">Music lookups are stuck (and when they work again)</div>
+                            <div class="lm-sub">Sent when MusicBrainz has not answered for 15 minutes while albums are waiting.</div></div><input type="checkbox" class="lm-switch" id="lmAlertTrouble" aria-label="Music lookups are stuck" /></div>
+                        <div class="lm-srow"><div class="lm-grow"><div class="lm-title">A check I started finished</div></div><input type="checkbox" class="lm-switch" id="lmAlertPass" aria-label="A check I started finished" /></div>
                     </div>
 
-                    <div class="lm-row">
-                        <button is="emby-button" type="submit" class="raised button-submit"><span>Save</span></button>
-                        <span id="lmSaveNote" class="fieldDescription"></span>
+                    <div class="lm-savebar">
+                        <div class="lm-grow"><span class="lm-dirty" id="lmDirty" data-dirty="false">All changes saved</span> <span id="lmSaveNote" class="lm-sub"></span></div>
+                        <button type="submit" class="lm-btn lm-primary"><span>Save</span></button>
                     </div>
                 </form>
             </div>
