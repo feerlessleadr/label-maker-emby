@@ -58,18 +58,18 @@ namespace LabelMaker.Core.Review
         // ------------------------------------------------------------------ looking at an edition
 
         /// <summary>Shows what using this edition would do (with an optional hand-made mapping of files to tracks). Changes nothing.</summary>
-        public async Task<ReviewPreview> PreviewAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken cancellation = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse)
+        public async Task<ReviewPreview> PreviewAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken cancellation = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse, string? destinationId = null)
         {
-            var open = Open(id, requireOpenState: true);
+            var open = Open(id, requireOpenState: true, destinationId: destinationId);
             if (open.Failure != null) return new ReviewPreview { Message = open.Failure.Message };
             var planned = await PlanForReleaseAsync(open.Context!, releaseId, mapping, cancellation, onDuplicate).ConfigureAwait(false);
             return planned.Preview;
         }
 
         /// <summary>Tags and files the album using this edition, after the same checks as the preview. Returns Success only when the album is filed.</summary>
-        public async Task<ReviewResult> ApplyAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken cancellation = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse)
+        public async Task<ReviewResult> ApplyAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken cancellation = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse, string? destinationId = null)
         {
-            var open = Open(id, requireOpenState: true);
+            var open = Open(id, requireOpenState: true, destinationId: destinationId);
             if (open.Failure != null) return open.Failure;
             var planned = await PlanForReleaseAsync(open.Context!, releaseId, mapping, cancellation, onDuplicate).ConfigureAwait(false);
             if (planned.Plan == null || !planned.Preview.CanApply)
@@ -265,6 +265,17 @@ namespace LabelMaker.Core.Review
             item.Reason = "You chose to skip this album. It stays in the inbox untouched until you check it again.";
             Save(item);
             return new ReviewResult { Success = true, Message = item.Reason, State = item.State };
+        }
+
+        /// <summary>Chooses the destination folder for an album (empty: the lane's default). Nothing is moved; the choice is used the next time the album is filed.</summary>
+        public ReviewResult SetDestination(string id, string? destinationId)
+        {
+            var open = Open(id, requireOpenState: true, needsFiles: false, destinationId: destinationId);
+            if (open.Failure != null) return open.Failure;
+            var item = open.Context!.Item;
+            item.DestinationId = destinationId ?? string.Empty;
+            Save(item);
+            return new ReviewResult { Success = true, Message = "The destination was changed.", State = item.State };
         }
 
         /// <summary>Puts an album back in line for a fresh check (after skipping, undoing or fixing files by hand).</summary>
@@ -475,6 +486,9 @@ namespace LabelMaker.Core.Review
         {
             public QueueItem Item = null!;
             public Lane Lane = null!;
+
+            /// <summary>The destination this change files into (empty: the lane's default).</summary>
+            public string DestinationId = string.Empty;
             public AlbumUnit Unit = null!;
             public List<AlbumFile> Files = new List<AlbumFile>();
         }
@@ -486,7 +500,7 @@ namespace LabelMaker.Core.Review
         }
 
         /// <summary>Finds the queue item, its lane and the album as it is in the inbox right now, and reads the tags.</summary>
-        private Opened Open(string id, bool requireOpenState, bool needsFiles = true)
+        private Opened Open(string id, bool requireOpenState, bool needsFiles = true, string? destinationId = null)
         {
             var item = _store.Get(id);
             if (item == null) return new Opened { Failure = ReviewResult.Fail("This album is not in the list (any more).") };
@@ -505,7 +519,9 @@ namespace LabelMaker.Core.Review
 
             var lane = _lanes().FirstOrDefault(l => l.Id == item.LaneId);
             if (lane == null) return new Opened { Failure = ReviewResult.Fail("The lane of this album no longer exists.", item.State) };
-            var context = new Context { Item = item, Lane = lane };
+            var chosen = string.IsNullOrEmpty(destinationId) ? item.DestinationId : destinationId!;
+            if (!lane.TryForDestination(chosen, out var target)) return new Opened { Failure = ReviewResult.Fail("That destination does not exist (any more). Choose another.", item.State) };
+            var context = new Context { Item = item, Lane = target, DestinationId = chosen };
             if (!needsFiles) return new Opened { Context = context };
 
             var unit = FindUnit(lane, id);
@@ -565,6 +581,10 @@ namespace LabelMaker.Core.Review
                 Date = release.Date, Country = release.Country, Score = Math.Round(verification.Score, 3),
             };
             FillFiles(preview, c, verification, plan, forced.Keys.ToHashSet(StringComparer.OrdinalIgnoreCase));
+            foreach (var name in c.Lane.OtherDestinationsHolding(preview.Destination, _ops.DirectoryExists))
+            {
+                preview.Notes.Add("A folder for this album already exists in \u201C" + name + "\u201D. Check you are not filing a second copy.");
+            }
             return (preview, plan);
         }
 
@@ -606,6 +626,7 @@ namespace LabelMaker.Core.Review
         private ReviewResult ApplyPlan(Context c, AlbumPlan plan, ReviewPreview preview, string source)
         {
             var item = c.Item;
+            if (c.DestinationId.Length > 0) item.DestinationId = c.DestinationId;
             item.State = QueueState.Applying;
             Save(item);
             var applied = new Applier(_ops, _journals, _tagOptions).Apply(plan, dryRun: false);

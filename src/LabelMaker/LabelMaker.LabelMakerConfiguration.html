@@ -10,6 +10,7 @@
             padding-bottom: 6em;
         }
         .lmRoot * { box-sizing: border-box; }
+        .lmRoot form { max-width: none; }
         .lmRoot h1, .lmRoot h2, .lmRoot h3, .lmRoot h4, .lmRoot p { margin: 0; }
         .lm-hero { padding: .4em 0 1em; }
         .lm-hero h1 { font-size: 2em; font-weight: 700; letter-spacing: -.01em; }
@@ -55,6 +56,7 @@
         .lm-card h4 { font-size: 1em; font-weight: 700; margin: 1.1em 0 .5em; }
         .lm-card .fieldDescription, .lm-hint { opacity: var(--lm-dim); font-size: .9em; line-height: 1.5; margin: .35em 0 .9em; max-width: 60em; }
         .lm-note { opacity: var(--lm-dim); margin: .8em 0; line-height: 1.45; }
+        .lm-pick { width: 1.2em; height: 1.2em; accent-color: var(--lm-accent); margin: 0; }
         .lm-bad { padding: .7em 1em; border-radius: 10px; background: hsla(4, 75%, 52%, .15); border: 1px solid hsla(4, 75%, 45%, .4); margin: .6em 0; line-height: 1.45; }
         .lm-small { font-size: .9em; opacity: .85; }
         .lm-good { color: hsl(140, 55%, 45%); font-weight: 600; }
@@ -212,6 +214,18 @@
                     <div class="lm-fit"><button type="button" id="lmFApply" class="lm-btn lm-primary"><span>Show</span></button></div>
                 </div>
 
+                <div class="lm-card hide" id="lmBulk">
+                    <div class="lm-row">
+                        <strong id="lmBulkCount"></strong>
+                        <label for="lmBulkDest">Send to</label>
+                        <select id="lmBulkDest" style="width: auto; min-width: 14em;"></select>
+                        <button type="button" id="lmBulkGo" class="lm-btn lm-primary"><span>Send to this folder</span></button>
+                        <button type="button" id="lmBulkClear" class="lm-btn"><span>Clear</span></button>
+                    </div>
+                    <div id="lmBulkAudience" class="lm-small"></div>
+                    <div class="lm-hint" style="margin-bottom: 0;">Nothing is moved by this. The albums go to that folder when they are filed (by you or, once dry run is off, by themselves).</div>
+                </div>
+
                 <div id="lmAlbumTotal" class="lm-sub"></div>
                 <table class="lm-table lm-stack" id="lmAlbumTable"></table>
                 <div class="lm-pager">
@@ -232,8 +246,19 @@
             <div id="lmSettingsPage" class="hide">
                 <form id="lmForm">
                     <div class="lm-card">
+                        <h3>Destinations</h3>
+                        <div class="fieldDescription">The folders albums can be filed into. One Emby music library can hold several (for example one for you, one for the kids and one shared), and Emby decides who sees each. Every album goes to its lane's default destination unless you choose another on the Albums tab. Removing a destination never touches any file.</div>
+                        <div id="lmDestRows"></div>
+                        <div class="lm-row">
+                            <button type="button" id="lmAddFromEmby" class="lm-btn"><span>Add from Emby</span></button>
+                            <button type="button" id="lmAddDest" class="lm-btn"><span>Add a folder</span></button>
+                        </div>
+                        <div id="lmSuggest" class="lm-lane hide"></div>
+                    </div>
+
+                    <div class="lm-card">
                         <h3>Lanes</h3>
-                        <div class="fieldDescription">A lane is one inbox folder (where downloads arrive) and the library folder its albums are filed into. Deleting a lane never touches any file. Use full paths: a drive letter such as <b>D:\Music Inbox</b> or a network path such as <b>\\nas\music</b>. A network path is the safer choice when Emby runs as a service. Two lanes cannot share an inbox, and an inbox cannot be inside a library folder.</div>
+                        <div class="fieldDescription">A lane is one inbox folder (where downloads arrive) and the destination its albums go to by default. Deleting a lane never touches any file. Use full paths: a drive letter such as <b>D:\Music Inbox</b> or a network path such as <b>\\nas\music</b>. A network path is the safer choice when Emby runs as a service. Two lanes cannot share an inbox, and an inbox cannot be inside a destination folder.</div>
                         <div id="lmLaneRows"></div>
                         <div class="lm-row"><button type="button" id="lmAddLane" class="lm-btn"><span>Add a lane</span></button></div>
                     </div>

@@ -87,6 +87,57 @@ namespace LabelMaker.Core.Inbox
             return issues.GroupBy(i => (i.LaneId, i.Code, i.Message)).Select(g => g.First()).ToList();
         }
 
+        /// <summary>
+        /// Checks the destination list: each needs an id, a name and a full path, names and folders are unique, no destination is a folder an inbox is
+        /// in (or holds), and a lane's default destination exists. Issues carry the destination's id in <see cref="LaneIssue.LaneId"/> (the lane's id for a lane's own problem).
+        /// </summary>
+        public static IReadOnlyList<LaneIssue> ValidateDestinations(IReadOnlyList<Destination> destinations, IReadOnlyList<Lane> lanes)
+        {
+            var issues = new List<LaneIssue>();
+            void Add(string id, string code, string message) => issues.Add(new LaneIssue { LaneId = id, Code = code, Message = message });
+            string Name(Destination d) => string.IsNullOrWhiteSpace(d.Name) ? d.Id : d.Name;
+
+            foreach (var d in destinations)
+            {
+                var label = $"The destination \"{Name(d)}\"";
+                if (!SafeId.IsMatch(d.Id ?? string.Empty)) Add(d.Id ?? string.Empty, "BadDestinationId", label + " needs an id of 1 to 40 letters, digits, dashes or underscores.");
+                if (string.IsNullOrWhiteSpace(d.Name)) Add(d.Id, "NoDestinationName", label + " needs a name.");
+                if (string.IsNullOrWhiteSpace(d.Path)) Add(d.Id, "NoDestinationPath", label + " needs a folder.");
+                else if (!IsAbsolute(d.Path)) Add(d.Id, "NotAbsolute", label + " has a folder that is not a full path. Use a drive letter such as D:\\ or a network path such as \\\\nas\\music.");
+                else
+                {
+                    var path = Normalise(d.Path);
+                    foreach (var lane in lanes.Where(l => IsAbsolute(l.InboxPath)))
+                    {
+                        if (Related(Normalise(lane.InboxPath), path))
+                        {
+                            Add(d.Id, "InboxIsLibrary", $"{label} and the inbox of \"{(string.IsNullOrWhiteSpace(lane.Name) ? lane.Id : lane.Name)}\" are the same folder or one is inside the other. Music filed there would be picked up again as a new download. Use separate folders.");
+                        }
+                    }
+                }
+            }
+            foreach (var group in destinations.Where(d => !string.IsNullOrEmpty(d.Id)).GroupBy(d => d.Id, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                Add(group.Key, "DuplicateDestinationId", $"Two destinations use the id \"{group.Key}\". Every destination needs its own.");
+            }
+            foreach (var group in destinations.Where(d => !string.IsNullOrWhiteSpace(d.Name)).GroupBy(d => d.Name.Trim(), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                Add(group.First().Id, "DuplicateDestinationName", $"Two destinations are called \"{group.Key}\". Give each its own name so you can tell them apart.");
+            }
+            foreach (var group in destinations.Where(d => IsAbsolute(d.Path)).GroupBy(d => Normalise(d.Path), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1))
+            {
+                Add(group.First().Id, "DuplicateDestinationPath", $"Two destinations use the same folder. Keep one.");
+            }
+            foreach (var lane in lanes)
+            {
+                if (!string.IsNullOrEmpty(lane.DefaultDestinationId) && destinations.All(d => d.Id != lane.DefaultDestinationId))
+                {
+                    Add(lane.Id, "NoSuchDestination", $"The lane \"{(string.IsNullOrWhiteSpace(lane.Name) ? lane.Id : lane.Name)}\" files into a destination that no longer exists. Choose another.");
+                }
+            }
+            return issues.GroupBy(i => (i.LaneId, i.Code, i.Message)).Select(g => g.First()).ToList();
+        }
+
         /// <summary>The reason a lane may not be removed right now, or null. Albums waiting in review for a removed lane are kept (the screen offers another lane).</summary>
         public static string? RemovalBlockedReason(string laneId, IEnumerable<QueueItem> queue)
         {

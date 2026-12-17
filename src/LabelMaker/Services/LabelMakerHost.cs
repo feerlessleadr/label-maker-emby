@@ -26,7 +26,12 @@ internal static class LabelMakerHost
 	/// <summary>The saved settings as the engine sees them.</summary>
 	public static EngineSettings CurrentSettings()
 	{
-		return Plugin.Instance!.Configuration.ToEngineSettings(Environment.UserName);
+		EngineSettings settings = Plugin.Instance!.Configuration.ToEngineSettings(Environment.UserName);
+		foreach (LabelMaker.Core.Inbox.Destination d in settings.Destinations)
+		{
+			d.LibraryName = FolderAudience.LibraryNameOf(d.Path);
+		}
+		return settings;
 	}
 
 	/// <summary>The reason a lane may not be removed right now, or null (also null while the engine has not started).</summary>
@@ -56,6 +61,7 @@ internal static class LabelMakerHost
 			CoverArt = new LabelMaker.Core.CoverArt.CoverArtClient(new HttpClientHandler(), userAgent),
 			PluginVersion = version,
 			RefreshFolder = RefreshFolder,
+			AudienceOf = FolderAudience.Of,
 			OnEvent = Push,
 			Log = Plugin.Log,
 		});

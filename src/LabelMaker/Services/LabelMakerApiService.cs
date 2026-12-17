@@ -109,6 +109,9 @@ public class LmPreviewAlbumRequest : IReturn<object>
 
 	/// <summary>Empty (the default: nothing is written when a file of that name is already in the library), "KeepBoth" (the new file gets a number after its name) "Replace" (the old file is saved in the inbox's _Replaced folder first) or "SkipExisting" (only the new files are filed; the others are set aside in the inbox's _Duplicates folder).</summary>
 	public string OnDuplicate { get; set; }
+
+	/// <summary>The destination folder to preview (see Info.Destinations). Empty: the one chosen for this album, else the lane's default.</summary>
+	public string DestinationId { get; set; }
 }
 
 [Authenticated(Roles = "Admin")]
@@ -123,6 +126,33 @@ public class LmApplyAlbumRequest : IReturn<object>
 
 	/// <summary>Empty (the default: nothing is written when a file of that name is already in the library), "KeepBoth" (the new file gets a number after its name) "Replace" (the old file is saved in the inbox's _Replaced folder first) or "SkipExisting" (only the new files are filed; the others are set aside in the inbox's _Duplicates folder).</summary>
 	public string OnDuplicate { get; set; }
+
+	/// <summary>The destination folder to file into (see Info.Destinations). Empty: the one chosen for this album, else the lane's default. The choice is remembered for the album.</summary>
+	public string DestinationId { get; set; }
+}
+
+[Authenticated(Roles = "Admin")]
+[Route("/LabelMaker/Albums/{Id}/Destination", "POST", Summary = "Chooses the destination folder for an album (empty: the lane's default). Nothing is moved.")]
+public class LmSetDestinationRequest : IReturn<object>
+{
+	public string Id { get; set; }
+
+	public string DestinationId { get; set; }
+}
+
+[Authenticated(Roles = "Admin")]
+[Route("/LabelMaker/Albums/Destination", "POST", Summary = "Chooses the same destination folder for several albums.")]
+public class LmSetDestinationsRequest : IReturn<object>
+{
+	public string[] Ids { get; set; }
+
+	public string DestinationId { get; set; }
+}
+
+[Authenticated(Roles = "Admin")]
+[Route("/LabelMaker/Destinations/Suggestions", "GET", Summary = "The folders of the Emby libraries, for the settings page to offer as destinations (names and folders: the page only, never the phone app).")]
+public class LmDestinationSuggestionsRequest : IReturn<object>
+{
 }
 
 [Authenticated(Roles = "Admin")]
@@ -260,9 +290,30 @@ public class LabelMakerApiService : IService
 
 	public object Get(LmAlbumRequest request) => (object)Engine.Album(request.Id) ?? throw new ArgumentException("That album is not in the list (any more).");
 
-	public object Post(LmPreviewAlbumRequest request) => Engine.PreviewAsync(request.Id, request.ReleaseId, Map(request.Mapping), default, LabelMakerEngine.PolicyFrom(request.OnDuplicate)).GetAwaiter().GetResult();
+	public object Post(LmPreviewAlbumRequest request) => Engine.PreviewAsync(request.Id, request.ReleaseId, Map(request.Mapping), default, LabelMakerEngine.PolicyFrom(request.OnDuplicate), request.DestinationId).GetAwaiter().GetResult();
 
-	public object Post(LmApplyAlbumRequest request) => Engine.ApplyAsync(request.Id, request.ReleaseId, Map(request.Mapping), default, LabelMakerEngine.PolicyFrom(request.OnDuplicate)).GetAwaiter().GetResult();
+	public object Post(LmApplyAlbumRequest request) => Engine.ApplyAsync(request.Id, request.ReleaseId, Map(request.Mapping), default, LabelMakerEngine.PolicyFrom(request.OnDuplicate), request.DestinationId).GetAwaiter().GetResult();
+
+	public object Post(LmSetDestinationRequest request) => Engine.SetDestinationAsync(request.Id, request.DestinationId).GetAwaiter().GetResult();
+
+	public object Post(LmSetDestinationsRequest request) => Engine.SetDestinationManyAsync(request.Ids ?? new string[0], request.DestinationId).GetAwaiter().GetResult();
+
+	public object Get(LmDestinationSuggestionsRequest request)
+	{
+		var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+		var found = new List<object>();
+		foreach (var library in FolderAudience.Libraries().Where(l => string.Equals(l.CollectionType, "music", StringComparison.OrdinalIgnoreCase) || string.IsNullOrEmpty(l.CollectionType)))
+		{
+			foreach (var location in library.Locations)
+			{
+				if (!seen.Add(location)) continue;
+				string trimmed = location.TrimEnd((char)92, (char)47);
+				int cut = Math.Max(trimmed.LastIndexOf((char)92), trimmed.LastIndexOf((char)47));
+				found.Add(new { Library = library.Name, Name = cut >= 0 ? trimmed.Substring(cut + 1) : trimmed, Path = location });
+			}
+		}
+		return new { Folders = found };
+	}
 
 	public object Post(LmSearchAlbumRequest request) => Engine.SearchAsync(request.Id, request.Artist ?? string.Empty, request.Album ?? string.Empty).GetAwaiter().GetResult();
 

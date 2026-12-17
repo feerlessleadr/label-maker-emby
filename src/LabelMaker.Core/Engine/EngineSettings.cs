@@ -15,6 +15,9 @@ namespace LabelMaker.Core.Engine
     {
         public List<Lane> Lanes { get; set; } = new List<Lane>();
 
+        /// <summary>Every folder albums can be filed into (each lane also carries this list).</summary>
+        public List<Destination> Destinations { get; set; } = new List<Destination>();
+
         /// <summary>While true nothing is looked at or changed; only lane problems are still reported.</summary>
         public bool Paused { get; set; }
 
@@ -68,7 +71,7 @@ namespace LabelMaker.Core.Engine
             if (Id3Version != 3 && Id3Version != 4) return "The ID3 version must be 3 or 4.";
             if (PreferredCountries.Any(c => c == null || c.Trim().Length != 2)) return "Preferred countries are two-letter codes such as US, GB or XW.";
             if (!string.IsNullOrWhiteSpace(NamingScript) && NamingScript.Length > 4000) return "The naming script is too long (at most 4000 characters).";
-            var issue = LaneValidator.Validate(Lanes).FirstOrDefault();
+            var issue = LaneValidator.Validate(Lanes).FirstOrDefault() ?? LaneValidator.ValidateDestinations(Destinations, Lanes).FirstOrDefault();
             return issue?.Message;
         }
 

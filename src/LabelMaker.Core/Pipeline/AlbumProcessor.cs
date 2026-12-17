@@ -61,10 +61,10 @@ namespace LabelMaker.Core.Pipeline
         }
 
         /// <param name="stage">Called with "Applying" just before files are changed, so the queue shows it (and a crash can be resumed).</param>
-        public async Task<ProcessOutcome> ProcessAsync(Lane lane, AlbumUnit unit, bool dryRun, Action<string>? stage, CancellationToken cancellation)
+        public async Task<ProcessOutcome> ProcessAsync(Lane lane, AlbumUnit unit, bool dryRun, Action<string>? stage, CancellationToken cancellation, bool destinationChosen = false)
         {
             var (artist, album) = TagSummary(unit);
-            var outcome = await ProcessCoreAsync(lane, unit, dryRun, stage, cancellation).ConfigureAwait(false);
+            var outcome = await ProcessCoreAsync(lane, unit, dryRun, stage, cancellation, destinationChosen).ConfigureAwait(false);
             outcome.Artist = artist;
             outcome.Album = album;
             return outcome;
@@ -83,7 +83,7 @@ namespace LabelMaker.Core.Pipeline
             return (artist, ReleaseVerifier.MostCommon(tags.Select(t => t.Album)));
         }
 
-        private async Task<ProcessOutcome> ProcessCoreAsync(Lane lane, AlbumUnit unit, bool dryRun, Action<string>? stage, CancellationToken cancellation)
+        private async Task<ProcessOutcome> ProcessCoreAsync(Lane lane, AlbumUnit unit, bool dryRun, Action<string>? stage, CancellationToken cancellation, bool destinationChosen)
         {
             // 1. Read the tags.
             var files = new List<AlbumFile>();
@@ -164,6 +164,16 @@ namespace LabelMaker.Core.Pipeline
 
             if (plan.IsDuplicate) return new ProcessOutcome { State = QueueState.Duplicate, Reason = string.Join(" ", plan.Problems), Match = summary, Destination = destination };
             if (!plan.CanApply) return new ProcessOutcome { State = QueueState.NeedsReview, Reason = string.Join(" ", plan.Problems), Match = summary };
+
+            // The same album folder already sits in another destination: filing a second copy there is rarely what anyone wants, so a person decides.
+            if (!destinationChosen)
+            {
+                var elsewhere = lane.OtherDestinationsHolding(destination, _ops.DirectoryExists);
+                if (elsewhere.Count > 0)
+                {
+                    return new ProcessOutcome { State = QueueState.NeedsReview, Match = summary, Destination = destination, Reason = "A folder for this album already exists in " + string.Join(" and ", elsewhere.Select(n => "\u201C" + n + "\u201D")) + ". Open it to choose where it goes." };
+                }
+            }
 
             if (dryRun)
             {

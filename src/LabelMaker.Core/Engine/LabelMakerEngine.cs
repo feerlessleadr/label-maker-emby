@@ -29,6 +29,9 @@ namespace LabelMaker.Core.Engine
         /// <summary>Called with a library folder that just received (or lost) an album, so Emby can be told to look at it.</summary>
         public Action<string>? RefreshFolder { get; set; }
 
+        /// <summary>Who can see a folder (the names of the people who can and cannot), or null when the server cannot say.</summary>
+        public Func<string, Audience?> AudienceOf { get; set; } = _ => null;
+
         /// <summary>Called with every event that was logged, to send it to the phones. An exception here never stops the engine.</summary>
         public Action<NotificationEvent>? OnEvent { get; set; }
 
@@ -239,6 +242,21 @@ namespace LabelMaker.Core.Engine
                         Checks = result.Checks.Select(c => new { c.Name, Level = c.Level.ToString(), c.Message }).ToArray(),
                     };
                 }).ToArray(),
+                // Every destination that no lane files into by default gets the same folder checks (with the first lane's inbox for the disk comparison).
+                Destinations = settings.Destinations
+                    .Where(d => !settings.Lanes.Any(l => l.DefaultDestination?.Id == d.Id))
+                    .Where(d => settings.Lanes.Count > 0 && !issues.Any(i => i.LaneId == d.Id))
+                    .Select(d =>
+                    {
+                        var probe = settings.Lanes[0].TryForDestination(d.Id, out var asLane) ? asLane : settings.Lanes[0];
+                        var result = Preflight.Run(probe, _host.Ops, new PreflightOptions { AccountName = settings.AccountName });
+                        return new
+                        {
+                            DestinationId = d.Id, DestinationName = d.Name,
+                            Checks = result.Checks.Where(c => c.Name.StartsWith("Library", StringComparison.Ordinal) || c.Name == "Free space" || c.Name == "Path length")
+                                .Select(c => new { c.Name, Level = c.Level.ToString(), c.Message }).ToArray(),
+                        };
+                    }).ToArray(),
             };
         }
 
@@ -248,8 +266,23 @@ namespace LabelMaker.Core.Engine
         {
             ["PluginVersion"] = _host.PluginVersion,
             ["ApiLevel"] = EventNames.ApiLevel,
-            ["Features"] = new List<string> { "events", "catalog", "status", "albums", "review", "statuspush" },
+            ["Features"] = new List<string> { "events", "catalog", "status", "albums", "review", "statuspush", "destinations" },
+            ["Destinations"] = DestinationList(_host.Settings()),
         };
+
+        /// <summary>The folders albums can be filed into, by name (never the path), with who can see each one when the server can say.</summary>
+        private List<Dictionary<string, object?>> DestinationList(EngineSettings settings) => settings.Destinations.Select(d =>
+        {
+            var audience = _host.AudienceOf(d.Path);
+            return new Dictionary<string, object?>
+            {
+                ["Id"] = d.Id,
+                ["Name"] = d.Name,
+                ["Library"] = d.LibraryName,
+                ["CanSee"] = audience?.Can,
+                ["CannotSee"] = audience?.Cannot,
+            };
+        }).ToList();
 
         /// <summary>The <c>Version</c> of the status, without building the whole status: it grows with every change (the same sum <see cref="Status"/> reports).</summary>
         public long StatusVersion() => VersionOf(_store.All());
@@ -263,7 +296,8 @@ namespace LabelMaker.Core.Engine
         {
             var settings = _host.Settings();
             var key = (settings.Paused ? "P" : "p") + (settings.DryRun ? "D" : "d") + (_musicBrainz.TroubleSince.HasValue ? "T" : "t")
-                + string.Join(",", settings.Lanes.Select(l => l.Id + ":" + l.Name));
+                + string.Join(",", settings.Lanes.Select(l => l.Id + ":" + l.Name + ":" + l.DefaultDestinationId))
+                + "|" + string.Join(",", settings.Destinations.Select(d => d.Id + ":" + d.Name));
             long stamp;
             lock (_versionLock)
             {
@@ -303,10 +337,12 @@ namespace LabelMaker.Core.Engine
                 ["LastPassUtc"] = _lastPassUtc?.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
                 ["MatchingVersion"] = MatchingVersion,
                 ["Counts"] = Count(items),
+                ["Destinations"] = DestinationList(settings),
                 ["Lanes"] = settings.Lanes.Select(l => new Dictionary<string, object?>
                 {
                     ["LaneId"] = l.Id,
                     ["LaneName"] = l.Name,
+                    ["DefaultDestinationId"] = l.DefaultDestination?.Id ?? string.Empty,
                     ["Counts"] = Count(items.Where(i => i.LaneId == l.Id)),
                     ["Problems"] = _problems.Where(p => p.LaneId == l.Id).Select(p => new Dictionary<string, object?> { ["Kind"] = p.Kind, ["Message"] = EventAggregator.StripPaths(p.Message), ["Blocking"] = p.Blocking }).ToList(),
                 }).ToList(),
@@ -361,9 +397,20 @@ namespace LabelMaker.Core.Engine
             ["BestTitle"] = i.Match?.BestTitle,
             ["BestArtist"] = i.Match?.BestArtist,
             ["Destination"] = i.Destination,
+            ["DestinationId"] = EffectiveDestination(i, settings)?.Id ?? string.Empty,
+            ["DestinationName"] = EffectiveDestination(i, settings)?.Name ?? string.Empty,
             ["FirstSeenUtc"] = i.FirstSeenUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
             ["UpdatedUtc"] = i.UpdatedUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'"),
         };
+
+        /// <summary>Where this album goes (or went): the one a person chose, else its lane's default. Null when the lane files into a plain folder that is not a destination.</summary>
+        private static Destination? EffectiveDestination(QueueItem item, EngineSettings settings)
+        {
+            var lane = settings.Lanes.FirstOrDefault(l => l.Id == item.LaneId);
+            if (lane == null) return null;
+            if (!string.IsNullOrEmpty(item.DestinationId)) return settings.Destinations.FirstOrDefault(d => d.Id == item.DestinationId);
+            return lane.DefaultDestination;
+        }
 
         /// <summary>One album with the match notes, candidates and (while it is still in the inbox) its files and their current tags.</summary>
         public Dictionary<string, object?>? Album(string id)
@@ -419,8 +466,8 @@ namespace LabelMaker.Core.Engine
             throw new ArgumentException("OnDuplicate must be empty, \"KeepBoth\", \"Replace\" or \"SkipExisting\".");
         }
 
-        public Task<ReviewPreview> PreviewAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken ct = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse) =>
-            GetComponents(_host.Settings()).Review.PreviewAsync(id, releaseId, mapping, ct, onDuplicate);
+        public Task<ReviewPreview> PreviewAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken ct = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse, string? destinationId = null) =>
+            GetComponents(_host.Settings()).Review.PreviewAsync(id, releaseId, mapping, ct, onDuplicate, destinationId);
 
         public Task<ReviewCandidates> SearchAsync(string id, string artist, string album, CancellationToken ct = default) =>
             GetComponents(_host.Settings()).Review.SearchAsync(id, artist, album, ct);
@@ -428,8 +475,24 @@ namespace LabelMaker.Core.Engine
         public Task<ReviewCandidates> ResolveAsync(string id, string pasted, CancellationToken ct = default) =>
             GetComponents(_host.Settings()).Review.ResolveReferenceAsync(id, pasted, ct);
 
-        public Task<ReviewResult> ApplyAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken ct = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse) =>
-            Change(id, r => r.ApplyAsync(id, releaseId, mapping, ct, onDuplicate));
+        public Task<ReviewResult> ApplyAsync(string id, string releaseId, IReadOnlyList<MappingEntry>? mapping, CancellationToken ct = default, DuplicatePolicy onDuplicate = DuplicatePolicy.Refuse, string? destinationId = null) =>
+            Change(id, r => r.ApplyAsync(id, releaseId, mapping, ct, onDuplicate, destinationId));
+
+        public Task<ReviewResult> SetDestinationAsync(string id, string? destinationId) => Change(id, r => Task.FromResult(r.SetDestination(id, destinationId)));
+
+        /// <summary>Sends several albums to one destination (each is changed on its own; the answer says how many worked and what failed).</summary>
+        public async Task<Dictionary<string, object?>> SetDestinationManyAsync(IReadOnlyList<string> ids, string? destinationId)
+        {
+            int changed = 0;
+            var failed = new List<Dictionary<string, object?>>();
+            foreach (var id in ids.Distinct(StringComparer.Ordinal))
+            {
+                var result = await SetDestinationAsync(id, destinationId).ConfigureAwait(false);
+                if (result.Success) changed++;
+                else failed.Add(new Dictionary<string, object?> { ["Id"] = id, ["Message"] = result.Message });
+            }
+            return new Dictionary<string, object?> { ["Success"] = failed.Count == 0, ["Changed"] = changed, ["Failed"] = failed };
+        }
 
         public Task<ReviewResult> KeepMyTagsAsync(string id) => Change(id, r => Task.FromResult(r.KeepMyTags(id)));
         public Task<ReviewResult> SkipAsync(string id) => Change(id, r => Task.FromResult(r.Skip(id)));
@@ -467,8 +530,8 @@ namespace LabelMaker.Core.Engine
         private void NoteFiled(QueueItem item, EngineSettings settings)
         {
             var lane = settings.Lanes.FirstOrDefault(l => l.Id == item.LaneId);
-            if (lane == null || string.IsNullOrEmpty(item.Destination)) return;
-            try { _host.RefreshFolder?.Invoke(Path.Combine(lane.LibraryPath, item.Destination)); }
+            if (lane == null || string.IsNullOrEmpty(item.Destination) || !lane.TryForDestination(item.DestinationId, out var target)) return;
+            try { _host.RefreshFolder?.Invoke(Path.Combine(target.LibraryPath, item.Destination)); }
             catch (Exception e) { _host.Log?.Invoke("Emby could not be told about a new album: " + e.GetType().Name + " " + e.Message); }
         }
 

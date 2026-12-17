@@ -159,14 +159,20 @@ namespace LabelMaker.Core.Pipeline
             foreach (var (item, unit, lane) in finished.OrderBy(f => f.Item.FirstSeenUtc).Take(_options.MaxPerPass))
             {
                 cancellation.ThrowIfCancellationRequested();
+                if (!lane.TryForDestination(item.DestinationId, out var target))
+                {
+                    // The folder a person chose was taken out of the settings: never fall back to another folder (the wrong people could see the music).
+                    Apply(item, new ProcessOutcome { State = QueueState.NeedsReview, Reason = "The destination chosen for this album no longer exists. Choose another." }, _utcNow());
+                    continue;
+                }
                 item.State = QueueState.Matching;
                 Touch(item, now);
 
-                var outcome = await _processor.ProcessAsync(lane, unit, _options.DryRun, s =>
+                var outcome = await _processor.ProcessAsync(target, unit, _options.DryRun, s =>
                 {
                     item.State = s;
                     Touch(item, _utcNow());
-                }, cancellation).ConfigureAwait(false);
+                }, cancellation, !string.IsNullOrEmpty(item.DestinationId)).ConfigureAwait(false);
 
                 Apply(item, outcome, _utcNow());
                 result.Processed++;

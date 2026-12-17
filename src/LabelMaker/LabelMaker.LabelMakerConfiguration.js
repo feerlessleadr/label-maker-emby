@@ -51,6 +51,18 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
 
     function clear(node) { while (node.firstChild) { node.removeChild(node.firstChild); } }
 
+    // Who can see a destination folder, from Emby's own user settings (the plugin sends names; null means Emby's answer could not be read).
+    function audienceText(d) {
+        if (!d || (!d.CanSee && !d.CannotSee)) { return { text: 'Who can see this folder could not be read from Emby.', warn: false }; }
+        const can = d.CanSee || [];
+        const cannot = d.CannotSee || [];
+        let text = 'Visible to: ' + (can.length ? can.join(', ') : 'nobody') + '.';
+        if (cannot.length) { text += ' Not visible to: ' + cannot.join(', ') + '.'; }
+        return { text: text, warn: cannot.length > 0 };
+    }
+
+    function normPath(p) { return (p || '').replace(/[\\/]+$/, '').toLowerCase(); }
+
     return class extends BaseView {
         constructor(view, params) {
             super(view, params);
@@ -59,6 +71,8 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             this.status = null;
             this.config = null;
             this.laneRows = [];
+            this.destRows = [];
+            this.selected = new Set();
             this.openAlbum = null;
             this.pollTimer = null;
             this.findToken = 0;
@@ -83,7 +97,11 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             q('#lmFText').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); this.page = 0; this.loadAlbums(); } });
             q('#lmPrev').addEventListener('click', () => { if (this.page > 0) { this.page--; this.loadAlbums(); } });
             q('#lmNext').addEventListener('click', () => { if ((this.page + 1) * PAGE_SIZE < this.total) { this.page++; this.loadAlbums(); } });
-            q('#lmAddLane').addEventListener('click', () => this.addLaneRow({ Id: '', Name: '', InboxPath: '', LibraryPath: '', AutoApply: true, isNew: true }));
+            q('#lmAddLane').addEventListener('click', () => this.addLaneRow({ Id: '', Name: '', InboxPath: '', LibraryPath: '', DefaultDestinationId: '', AutoApply: true, isNew: true }));
+            q('#lmAddDest').addEventListener('click', () => this.addDestRow({ Id: '', Name: '', Path: '' }, true));
+            q('#lmAddFromEmby').addEventListener('click', () => this.suggestFromEmby());
+            q('#lmBulkGo').addEventListener('click', () => this.sendSelected());
+            q('#lmBulkClear').addEventListener('click', () => { this.selected.clear(); this.renderBulk(); this.view.querySelectorAll('#lmAlbumTable input.lm-pick').forEach(b => { b.checked = false; }); });
             q('#lmForm').addEventListener('submit', (e) => { e.preventDefault(); this.saveSettings(); return false; });
         }
 
@@ -248,15 +266,23 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             const table = view.querySelector('#lmAlbumTable');
             clear(table);
             const head = el('tr');
-            ['Album', 'Lane', 'State', 'Why', 'Best match', ''].forEach(h => head.appendChild(el('th', '', h)));
+            ['', 'Album', 'Lane', 'Goes to', 'State', 'Why', 'Best match', ''].forEach(h => head.appendChild(el('th', '', h)));
             table.appendChild(head);
             (r.Items || []).forEach((a) => {
                 const tr = el('tr');
+                const pickCell = el('td');
+                if (a.State !== 'Done' && a.State !== 'Applying' && a.State !== 'Matching') {
+                    const pick = el('input', 'lm-pick'); pick.type = 'checkbox'; pick.checked = this.selected.has(a.Id); pick.title = 'Select this album';
+                    pick.addEventListener('change', () => { if (pick.checked) { this.selected.add(a.Id); } else { this.selected.delete(a.Id); } this.renderBulk(); });
+                    pickCell.appendChild(pick);
+                }
+                tr.appendChild(pickCell);
                 const name = el('td');
                 name.appendChild(el('div', '', (a.Artist || 'Unknown artist') + ' \u2013 ' + (a.Album || 'Unknown album')));
                 name.appendChild(el('div', 'lm-small', plural(a.Files, 'file') + (a.Kind === 'Single' ? ', single track' : '')));
                 tr.appendChild(name);
                 tr.appendChild(el('td', '', a.LaneName));
+                tr.appendChild(el('td', '', a.DestinationName || ''));
                 const state = el('td');
                 state.appendChild(pill(a.State, a.Discarded ? 'Discarded' : null));
                 tr.appendChild(state);
@@ -272,11 +298,72 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 tr.appendChild(act);
                 table.appendChild(tr);
             });
+            this.renderBulk();
             view.querySelector('#lmAlbumTotal').textContent = r.Total === 0 ? 'Nothing here.' : plural(r.Total, 'album') + '.';
             const pages = Math.max(1, Math.ceil(r.Total / PAGE_SIZE));
             view.querySelector('#lmPageInfo').textContent = 'Page ' + (this.page + 1) + ' of ' + pages;
             view.querySelector('#lmPrev').disabled = this.page === 0;
             view.querySelector('#lmNext').disabled = (this.page + 1) * PAGE_SIZE >= r.Total;
+        }
+
+        // ----- destinations (albums) ----------------------------------------------------------------------
+
+        destinations() { return (this.status && this.status.Destinations) || []; }
+
+        // A drop-down of every destination, grouped by Emby library, each option showing who can see the folder only in the line below it.
+        destinationSelect(selectedId) {
+            const select = el('select');
+            const groups = {};
+            this.destinations().forEach((d) => {
+                const key = d.Library || 'Other folders';
+                if (!groups[key]) { groups[key] = el('optgroup'); groups[key].label = key; select.appendChild(groups[key]); }
+                const o = new Option(d.Name, d.Id);
+                groups[key].appendChild(o);
+            });
+            select.value = selectedId || '';
+            if (select.value !== (selectedId || '')) { select.insertBefore(new Option('(the lane\u2019s own folder)', ''), select.firstChild); select.value = ''; }
+            return select;
+        }
+
+        destinationName() {
+            const d = this.destinations().find(x => x.Id === this.openDestination);
+            return d ? '\u201C' + d.Name + '\u201D' : '';
+        }
+
+        showAudience(box, destinationId) {
+            const d = this.destinations().find(x => x.Id === destinationId);
+            const a = audienceText(d);
+            box.textContent = a.text;
+            box.className = a.warn ? 'lm-bad' : 'lm-small';
+        }
+
+        renderBulk() {
+            const bar = this.view.querySelector('#lmBulk');
+            const n = this.selected.size;
+            bar.classList.toggle('hide', n === 0);
+            this.view.querySelector('#lmBulkCount').textContent = plural(n, 'album') + ' selected';
+            const select = this.view.querySelector('#lmBulkDest');
+            if (select.options.length !== this.destinations().length) {
+                clear(select);
+                this.destinations().forEach(d => select.appendChild(new Option(d.Name + (d.Library ? ' (' + d.Library + ')' : ''), d.Id)));
+            }
+            this.showAudience(this.view.querySelector('#lmBulkAudience'), select.value);
+            select.onchange = () => this.showAudience(this.view.querySelector('#lmBulkAudience'), select.value);
+        }
+
+        sendSelected() {
+            const dest = this.view.querySelector('#lmBulkDest').value;
+            const ids = Array.from(this.selected);
+            if (!dest || !ids.length) { return; }
+            loading.show();
+            postJson('LabelMaker/Albums/Destination', { Ids: ids, DestinationId: dest }).then((r) => {
+                loading.hide();
+                const failed = (r.Failed || []).length;
+                toast({ type: failed ? 'error' : 'info', text: failed ? (r.Changed + ' changed, ' + failed + ' could not be: ' + r.Failed[0].Message) : plural(r.Changed, 'album') + ' will go to the chosen folder.' });
+                this.selected.clear();
+                this.loadAlbums();
+                this.refreshStatus();
+            }).catch(() => { loading.hide(); toast({ type: 'error', text: 'The destination was not changed.' }); });
         }
 
         openDetail(id) {
@@ -326,6 +413,29 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
 
             const body = view.querySelector('#lmDetailBody');
             clear(body);
+
+            this.openDestination = a.DestinationId || '';
+            if (this.destinations().length > 1) {
+                const where = el('div', 'lm-field');
+                where.appendChild(el('label', '', 'Goes to'));
+                const select = this.destinationSelect(this.openDestination);
+                select.disabled = a.State === 'Done' || !!a.Discarded || a.State === 'Applying' || a.State === 'Matching';
+                const audience = el('div');
+                this.showAudience(audience, select.value);
+                select.addEventListener('change', () => {
+                    const previous = this.openDestination;
+                    postJson('LabelMaker/Albums/' + encodeURIComponent(a.Id) + '/Destination', { DestinationId: select.value }).then((r) => {
+                        if (!r.Success) { select.value = previous; toast({ type: 'error', text: r.Message || 'That destination cannot be used.' }); return; }
+                        this.openDestination = select.value;
+                        this.showAudience(audience, select.value);
+                        if (this.previewRelease && this.view.querySelector('#lmPreview')) { this.preview(this.previewRelease, this.currentMapping(), this.previewPolicy); }
+                        this.loadAlbums();
+                    }).catch(() => { select.value = previous; toast({ type: 'error', text: 'The destination was not changed.' }); });
+                });
+                where.appendChild(select);
+                where.appendChild(audience);
+                body.appendChild(where);
+            }
 
             if ((a.FileList || []).length) {
                 body.appendChild(el('h4', '', 'Your files'));
@@ -424,7 +534,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             this.previewRelease = releaseId;
             this.previewPolicy = policy || '';
             loading.show();
-            postJson('LabelMaker/Albums/' + encodeURIComponent(id) + '/Preview', { ReleaseId: releaseId, Mapping: mapping || [], OnDuplicate: this.previewPolicy }).then((p) => {
+            postJson('LabelMaker/Albums/' + encodeURIComponent(id) + '/Preview', { ReleaseId: releaseId, Mapping: mapping || [], OnDuplicate: this.previewPolicy, DestinationId: this.openDestination || '' }).then((p) => {
                 loading.hide();
                 this.renderPreview(p, mapping);
             }).catch(() => { loading.hide(); toast({ type: 'error', text: 'The preview did not finish.' }); });
@@ -437,7 +547,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             box.classList.add('lm-card');
             if (!p.Success) { box.appendChild(el('div', 'lm-bad', p.Message || 'The preview did not work.')); return; }
             box.appendChild(el('h4', '', 'If you use \u201C' + p.Title + '\u201D by ' + p.Artist + ' (' + [p.Country, p.Date].filter(Boolean).join(' ') + ')'));
-            box.appendChild(el('div', 'lm-small', 'Fit: ' + scoreWords(p.Score) + '. ' + (p.Destination ? 'It would go into the library folder \u201C' + p.Destination + '\u201D.' : '')));
+            box.appendChild(el('div', 'lm-small', 'Fit: ' + scoreWords(p.Score) + '. ' + (p.Destination ? 'It would go into the folder \u201C' + p.Destination + '\u201D' + (this.destinationName() ? ' in ' + this.destinationName() : '') + '.' : '')));
             (p.Problems || []).forEach(x => box.appendChild(el('div', 'lm-bad', x)));
             (p.Notes || []).forEach(x => box.appendChild(el('div', 'lm-note', x)));
             const policy = this.previewPolicy || '';
@@ -511,7 +621,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
         apply(releaseId, mapping, policy) {
             const id = this.openAlbum.Id;
             loading.show();
-            postJson('LabelMaker/Albums/' + encodeURIComponent(id) + '/Apply', { ReleaseId: releaseId, Mapping: mapping || [], OnDuplicate: policy || '' }).then((r) => {
+            postJson('LabelMaker/Albums/' + encodeURIComponent(id) + '/Apply', { ReleaseId: releaseId, Mapping: mapping || [], OnDuplicate: policy || '', DestinationId: this.openDestination || '' }).then((r) => {
                 loading.hide();
                 toast({ type: r.Success ? 'info' : 'error', text: r.Message || (r.Success ? 'Filed.' : 'Not filed.') });
                 if (r.Success) { this.closeDetail(); }
@@ -542,8 +652,14 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                 loading.hide();
                 this.config = c;
                 clear(q('#lmLaneRows'));
+                clear(q('#lmDestRows'));
+                q('#lmSuggest').classList.add('hide');
                 this.laneRows = [];
-                (c.Lanes || []).forEach(l => this.addLaneRow({ Id: l.Id, Name: l.Name, InboxPath: l.InboxPath, LibraryPath: l.LibraryPath, AutoApply: l.AutoApply, isNew: false }));
+                this.destRows = [];
+                const m = this.migrateDestinations(c);
+                m.dests.forEach(d => this.addDestRow(d, false));
+                m.lanes.forEach(l => this.addLaneRow({ Id: l.Id, Name: l.Name, InboxPath: l.InboxPath, LibraryPath: l.LibraryPath, DefaultDestinationId: l.DefaultDestinationId, AutoApply: l.AutoApply, isNew: false }));
+                getJson('LabelMaker/Info').then((i) => { this.infoDestinations = i.Destinations || []; this.destRows.forEach(r => this.showRowAudience(r)); }).catch(() => { });
                 q('#lmDryRun').checked = !!c.DryRun;
                 q('#lmPaused').checked = !!c.Paused;
                 q('#lmPassSeconds').value = c.PassSeconds;
@@ -598,10 +714,15 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             };
             const name = field('Name (what you call this lane)', lane.Name, 'For example Rock');
             const inbox = field('Inbox folder (where downloads arrive)', lane.InboxPath, 'Click Browse, or type a full path', 'Choose the inbox folder');
-            const library = field('Library folder (where albums are filed)', lane.LibraryPath, 'Click Browse, or type a full path', 'Choose the library folder');
+            const destWrap = el('div');
+            destWrap.appendChild(el('div', 'lm-small', 'Files into (the default destination)'));
+            const library = el('select');
+            library.style.width = '100%';
+            destWrap.appendChild(library);
+            fields.appendChild(destWrap);
             box.appendChild(fields);
             const ask = el('label'); const cb = el('input'); cb.type = 'checkbox'; cb.checked = !lane.AutoApply;
-            ask.appendChild(cb); ask.appendChild(document.createTextNode(' Always ask me first for this lane (nothing is filed without your approval on the Albums tab)'));
+            ask.appendChild(cb); ask.appendChild(document.createTextNode(' Ask me where it goes: every album of this lane waits for your choice on the Albums tab (nothing is filed by itself)'));
             box.appendChild(el('div', 'lm-row')).appendChild(ask);
             const row = el('div', 'lm-row');
             if (lane.Id) { row.appendChild(el('span', 'lm-small', 'Lane id: ' + lane.Id + ' (never changes)')); }
@@ -611,6 +732,7 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             holder.appendChild(box);
             const entry = { lane: lane, name: name, inbox: inbox, library: library, ask: cb, box: box };
             this.laneRows.push(entry);
+            this.fillLaneSelect(entry, lane.DefaultDestinationId);
             remove.addEventListener('click', () => {
                 if (!window.confirm('Remove this lane? Files in its folders are not touched.')) { return; }
                 this.laneRows = this.laneRows.filter(x => x !== entry);
@@ -639,7 +761,141 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             }).catch(() => toast({ type: 'info', text: 'The folder picker could not be opened. Type the full path instead.' }));
         }
 
-        collectLanes() {
+        // Destination rows: the stored id, or a new one made from the name (never one already used).
+        collectDestinations() {
+            const used = new Set();
+            this.destRows.forEach(r => { if (r.dest.Id) { used.add(r.dest.Id); } });
+            return this.destRows.map((r) => {
+                let id = r.dest.Id;
+                if (!id) {
+                    const base = slug(r.name.value) || 'folder';
+                    id = base;
+                    for (let n = 2; used.has(id); n++) { id = base + '-' + n; }
+                    used.add(id);
+                    r.assigned = id;
+                }
+                return { key: r.key, Id: id, Name: r.name.value.trim(), Path: r.path.value.trim() };
+            });
+        }
+
+        // Rebuilds each lane's destination drop-down from the destination rows, keeping what was chosen.
+        refreshLaneSelects() { this.laneRows.forEach(r => this.fillLaneSelect(r, r.dest.value)); }
+
+        fillLaneSelect(entry, wanted) {
+            const select = entry.library;
+            const keep = wanted !== undefined && wanted !== null ? wanted : select.value;
+            clear(select);
+            this.destRows.forEach(r => select.appendChild(new Option(r.name.value.trim() || '(unnamed)', r.key)));
+            entry.dest = { value: '' };
+            const hit = this.destRows.find(r => r.key === keep || r.dest.Id === keep);
+            select.value = hit ? hit.key : (this.destRows[0] ? this.destRows[0].key : '');
+            entry.dest = select;
+            if (!entry.wired) { entry.wired = true; select.addEventListener('change', () => this.setDirty(true)); }
+        }
+
+        // Settings saved before destinations existed: each lane's library folder becomes a destination (the plugin makes the same ones on its own).
+        migrateDestinations(c) {
+            const dests = (c.Destinations || []).map(d => ({ Id: d.Id, Name: d.Name, Path: d.Path }));
+            const lanes = (c.Lanes || []).map(l => Object.assign({}, l));
+            lanes.forEach((l) => {
+                if (l.DefaultDestinationId && dests.some(d => d.Id === l.DefaultDestinationId)) { return; }
+                if (!l.LibraryPath) { return; }
+                let d = dests.find(x => normPath(x.Path) === normPath(l.LibraryPath));
+                if (!d) {
+                    let name = l.Name || l.Id;
+                    if (dests.some(x => (x.Name || '').toLowerCase() === name.toLowerCase())) { name += ' (' + l.Id + ')'; }
+                    d = { Id: ('lane-' + l.Id).substring(0, 40), Name: name, Path: l.LibraryPath };
+                    dests.push(d);
+                }
+                l.DefaultDestinationId = d.Id;
+            });
+            return { dests: dests, lanes: lanes };
+        }
+
+        addDestRow(dest, isNew) {
+            const holder = this.view.querySelector('#lmDestRows');
+            const box = el('div', 'lm-lane');
+            const fields = el('div', 'lm-lanefields');
+            const wrapName = el('div');
+            wrapName.appendChild(el('div', 'lm-small', 'Name (what you call this folder)'));
+            const name = el('input'); name.type = 'text'; name.value = dest.Name || ''; name.placeholder = 'For example Kids Music'; name.style.width = '100%';
+            wrapName.appendChild(name);
+            const wrapPath = el('div');
+            wrapPath.appendChild(el('div', 'lm-small', 'Folder (a folder inside your library)'));
+            const row = el('div', 'lm-pathrow');
+            const path = el('input'); path.type = 'text'; path.value = dest.Path || ''; path.placeholder = 'Click Browse, or type a full path'; path.style.flex = '1 1 auto';
+            const browse = el('button', 'lm-btn', 'Browse...'); browse.type = 'button';
+            browse.addEventListener('click', () => this.browseFolder(path, 'Choose the destination folder'));
+            row.appendChild(path); row.appendChild(browse);
+            wrapPath.appendChild(row);
+            fields.appendChild(wrapName); fields.appendChild(wrapPath);
+            box.appendChild(fields);
+            const audience = el('div', 'lm-small');
+            box.appendChild(audience);
+            const actions = el('div', 'lm-row');
+            const remove = el('button', 'lm-btn', 'Remove this destination'); remove.type = 'button';
+            actions.appendChild(remove);
+            box.appendChild(actions);
+            holder.appendChild(box);
+            this.destCounter = (this.destCounter || 0) + 1;
+            const entry = { dest: dest, name: name, path: path, box: box, audience: audience, key: dest.Id || ('new-' + this.destCounter) };
+            this.destRows.push(entry);
+            name.addEventListener('input', () => this.refreshLaneSelects());
+            remove.addEventListener('click', () => {
+                if (this.laneRows.some(r => r.dest && r.dest.value === entry.key)) { toast({ type: 'error', text: 'A lane files into this destination by default. Choose another default for the lane first.' }); return; }
+                if (!window.confirm('Remove this destination? Files in the folder are not touched. Albums already filed there stay where they are.')) { return; }
+                this.destRows = this.destRows.filter(x => x !== entry);
+                box.parentNode.removeChild(box);
+                this.refreshLaneSelects();
+                this.setDirty(true);
+            });
+            this.showRowAudience(entry);
+            if (isNew) { this.refreshLaneSelects(); this.setDirty(true); }
+        }
+
+        showRowAudience(entry) {
+            const info = (this.infoDestinations || []).find(d => d.Id === entry.dest.Id);
+            if (!entry.dest.Id || !info) { entry.audience.textContent = entry.dest.Id ? '' : 'Who can see this folder is shown after you save.'; entry.audience.className = 'lm-small'; return; }
+            const a = audienceText(info);
+            entry.audience.textContent = (info.Library ? 'In the library \u201C' + info.Library + '\u201D. ' : 'Not inside an Emby library, so Emby will not show music filed here. ') + a.text;
+            entry.audience.className = 'lm-small';
+        }
+
+        suggestFromEmby() {
+            const panel = this.view.querySelector('#lmSuggest');
+            clear(panel);
+            panel.classList.remove('hide');
+            panel.textContent = 'Looking at your Emby libraries...';
+            getJson('LabelMaker/Destinations/Suggestions').then((r) => {
+                clear(panel);
+                const have = new Set(this.destRows.map(x => normPath(x.path.value)));
+                const fresh = (r.Folders || []).filter(f => !have.has(normPath(f.Path)));
+                if (!fresh.length) { panel.textContent = (r.Folders || []).length ? 'Every folder of your music libraries is already a destination.' : 'Emby has no music library folders to offer. Add a folder by hand.'; return; }
+                panel.appendChild(el('div', 'lm-small', 'Folders of your Emby libraries. Tick the ones music may be filed into:'));
+                const boxes = [];
+                fresh.forEach((f) => {
+                    const label = el('label'); label.style.display = 'block'; label.style.margin = '.4em 0';
+                    const cb = el('input'); cb.type = 'checkbox'; cb.checked = true;
+                    label.appendChild(cb);
+                    label.appendChild(document.createTextNode(' ' + f.Name + ' \u2013 ' + f.Library + ' (' + f.Path + ')'));
+                    panel.appendChild(label);
+                    boxes.push({ cb: cb, folder: f });
+                });
+                const add = el('button', 'lm-btn lm-primary', 'Add the ticked folders'); add.type = 'button';
+                add.addEventListener('click', () => {
+                    boxes.filter(b => b.cb.checked).forEach((b) => {
+                        let name = b.folder.Name;
+                        if (this.destRows.some(x => x.name.value.trim().toLowerCase() === name.toLowerCase())) { name += ' (' + b.folder.Library + ')'; }
+                        this.addDestRow({ Id: '', Name: name, Path: b.folder.Path }, true);
+                    });
+                    panel.classList.add('hide');
+                });
+                const row = el('div', 'lm-row'); row.appendChild(add);
+                panel.appendChild(row);
+            }).catch(() => { panel.textContent = 'The list could not be read.'; });
+        }
+
+        collectLanes(dests) {
             const used = new Set();
             this.laneRows.forEach(r => { if (r.lane.Id) { used.add(r.lane.Id); } });
             return this.laneRows.map((r) => {
@@ -650,7 +906,8 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
                     for (let n = 2; used.has(id); n++) { id = base + '-' + n; }
                     used.add(id);
                 }
-                return { Id: id, Name: r.name.value.trim(), InboxPath: r.inbox.value.trim(), LibraryPath: r.library.value.trim(), AutoApply: !r.ask.checked };
+                const chosen = dests.find(d => d.key === r.dest.value);
+                return { Id: id, Name: r.name.value.trim(), InboxPath: r.inbox.value.trim(), LibraryPath: chosen ? chosen.Path : '', DefaultDestinationId: chosen ? chosen.Id : '', AutoApply: !r.ask.checked };
             });
         }
 
@@ -658,7 +915,9 @@ define(['baseView', 'loading', 'toast', 'emby-input', 'emby-button', 'emby-selec
             const q = (s) => this.view.querySelector(s);
             const c = this.config;
             if (!c) { return; }
-            c.Lanes = this.collectLanes();
+            const dests = this.collectDestinations();
+            c.Destinations = dests.map(d => ({ Id: d.Id, Name: d.Name, Path: d.Path }));
+            c.Lanes = this.collectLanes(dests);
             c.DryRun = q('#lmDryRun').checked;
             c.Paused = q('#lmPaused').checked;
             c.PassSeconds = parseInt(q('#lmPassSeconds').value, 10);

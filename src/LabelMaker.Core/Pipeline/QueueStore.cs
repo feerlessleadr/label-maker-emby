@@ -90,6 +90,9 @@ namespace LabelMaker.Core.Pipeline
 
         public string Destination { get; set; } = string.Empty;
 
+        /// <summary>The destination folder a person chose for this album (empty: the lane's default). Kept when the album is checked again.</summary>
+        public string DestinationId { get; set; } = string.Empty;
+
         /// <summary>True after a person decided something (skipped it, undid it, discarded it): the album is left alone, even if its files change, until someone chooses "check again".</summary>
         public bool Held { get; set; }
 

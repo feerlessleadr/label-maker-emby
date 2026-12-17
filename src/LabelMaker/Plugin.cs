@@ -31,6 +31,8 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages, IServerEntr
 
 	public IUserManager UserManager { get; }
 
+	public ILibraryManager LibraryManager { get; }
+
 	public override string Name => "Label Maker";
 
 	public override string Description => "Tags and files downloaded music the way MusicBrainz Picard would, and asks you only when it is not sure.";
@@ -54,7 +56,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages, IServerEntr
 		return stream == null ? null : context.LoadFromStream(stream);
 	}
 
-	public Plugin(IApplicationPaths appPaths, IXmlSerializer xmlSerializer, ILibraryMonitor libraryMonitor, ISessionManager sessionManager, IUserManager userManager, ILogManager logManager)
+	public Plugin(IApplicationPaths appPaths, IXmlSerializer xmlSerializer, ILibraryMonitor libraryMonitor, ISessionManager sessionManager, IUserManager userManager, ILibraryManager libraryManager, ILogManager logManager)
 		: base(appPaths, xmlSerializer)
 	{
 		Instance = this;
@@ -62,6 +64,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages, IServerEntr
 		LibraryMonitor = libraryMonitor;
 		SessionManager = sessionManager;
 		UserManager = userManager;
+		LibraryManager = libraryManager;
 		_logger = logManager.GetLogger("LabelMaker");
 	}
 

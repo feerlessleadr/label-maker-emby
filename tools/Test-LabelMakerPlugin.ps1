@@ -336,6 +336,40 @@ try {
   Check 'Skip holds the album' ($skip.Success -and (Count-Of 'Skipped') -eq 1)
   $null = Api POST "/LabelMaker/Albums/$id/Recheck"
 
+  Write-Host '-- destinations: more than one folder to file into'
+  $library2 = Join-Path $tempRoot 'library-kids'
+  New-Item -ItemType Directory -Force $library2 | Out-Null
+  $cfgD = Api GET "/Plugins/$pluginId/Configuration"
+  $cfgD.Destinations = @(@{ Id = 'main'; Name = 'Main music'; Path = $library }, @{ Id = 'kids'; Name = 'Kids music'; Path = $library2 })
+  $cfgD.Lanes = @(@{ Id = 'live'; Name = 'Live test'; InboxPath = $inbox; LibraryPath = $library; DefaultDestinationId = 'main'; AutoApply = $true })
+  Api POST "/Plugins/$pluginId/Configuration" $cfgD | Out-Null
+  $infoD = Api GET '/LabelMaker/Info'
+  Check 'Info lists the destinations feature and the destinations by name' ((@($infoD.Features) -contains 'destinations') -and @($infoD.Destinations).Count -eq 2 -and (@($infoD.Destinations | ForEach-Object { $_.Name }) -contains 'Kids music')) (($infoD.Destinations | ConvertTo-Json -Compress -Depth 3))
+  Check 'No destination answer carries a folder path' (((($infoD.Destinations | ConvertTo-Json -Compress -Depth 3) + (Status | ConvertTo-Json -Compress -Depth 6))) -notmatch [regex]::Escape($tempRoot))
+  Check 'The status lists the destinations and each lane''s default' (@((Status).Destinations).Count -eq 2 -and @((Status).Lanes)[0].DefaultDestinationId -eq 'main')
+  Check 'The album list names where each album goes' ((Api GET "/LabelMaker/Albums/$id").DestinationName -eq 'Main music')
+  $badDest = TryApi POST "/LabelMaker/Albums/$id/Destination" @{ DestinationId = 'nowhere' }
+  Check 'A destination that does not exist is refused' ($badDest.Ok -and $badDest.Data.Success -eq $false -and $badDest.Data.Message -match 'destination') ([string]($badDest.Data | ConvertTo-Json -Compress))
+  $chosen = Api POST "/LabelMaker/Albums/$id/Destination" @{ DestinationId = 'kids' }
+  Check 'Choosing a destination succeeds and moves nothing' ($chosen.Success -and (Count-Mp3 $library2) -eq 0 -and (Count-Mp3 $inbox) -eq 2) ([string]$chosen.Message)
+  Check 'The album now goes to the chosen folder' ((Api GET "/LabelMaker/Albums/$id").DestinationId -eq 'kids')
+  $bulk = Api POST '/LabelMaker/Albums/Destination' @{ Ids = @($id, 'no-such-album'); DestinationId = 'kids' }
+  Check 'Choosing for several albums reports what worked and what did not' ($bulk.Changed -eq 1 -and @($bulk.Failed).Count -eq 1 -and $bulk.Success -eq $false)
+  $prevK = Api POST "/LabelMaker/Albums/$id/Preview" @{ ReleaseId = $list.Items[0].BestReleaseId; DestinationId = 'main' }
+  Check 'A preview for another destination shows that folder and changes nothing' ($prevK.Success -and $prevK.CanApply -and (Count-Mp3 $library) -eq 0 -and (Count-Mp3 $library2) -eq 0)
+  $appliedK = Api POST "/LabelMaker/Albums/$id/Apply" @{ ReleaseId = $list.Items[0].BestReleaseId }
+  Check 'Filing uses the destination chosen for the album' ($appliedK.Success -and (Count-Mp3 $library2) -eq 2 -and (Count-Mp3 $library) -eq 0) ([string]$appliedK.Message)
+  $undoK = Api POST "/LabelMaker/Albums/$id/Undo"
+  Check 'Undo takes the album back out of that folder' ($undoK.Success -and (Count-Mp3 $inbox) -eq 2 -and (Count-Mp3 $library2) -eq 0) ([string]$undoK.Message)
+  $noAudience = ($infoD.Destinations | Select-Object -First 1)
+  Check 'A folder that is in no Emby library reports no audience (the fields are left out, never a guess)' (-not ($noAudience.PSObject.Properties.Name -contains 'CanSee') -and -not ($noAudience.PSObject.Properties.Name -contains 'CannotSee'))
+  $null = Api POST "/LabelMaker/Albums/$id/Destination" @{ DestinationId = '' }
+  $cfgD.Destinations = @()
+  $cfgD.Lanes = @(Lane-Obj)
+  Api POST "/Plugins/$pluginId/Configuration" $cfgD | Out-Null
+  Check 'Settings saved before destinations existed still work: the lane''s library folder is a destination of its own' (@((Api GET '/LabelMaker/Info').Destinations).Count -eq 1)
+  $null = Api POST "/LabelMaker/Albums/$id/Recheck"
+
   Write-Host '-- pause'
   $null = Api POST '/LabelMaker/Pause' @{ Paused = $true }
   Check 'Pause shows in the status' ((Status).Paused -eq $true)

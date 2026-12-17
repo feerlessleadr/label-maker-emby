@@ -1,6 +1,6 @@
 # STATUS: Label Maker (label-maker-emby)
 
-Last updated: 2026-12-16. Master state document: `docs/HANDOFF.md` section 0 (rewritten after every release). Decisions with reasons: `DECISIONS.md` here (search it) and the dated log in HANDOFF sections 11 to 37.
+Last updated: 2026-12-16 (later). Master state document: `docs/HANDOFF.md` section 0 (rewritten after every release). Decisions with reasons: `DECISIONS.md` here (search it) and the dated log in HANDOFF sections 11 to 37.
 
 ## What this is
 An Emby plugin that watches music inbox folders, matches albums on MusicBrainz, tags files like Picard, renames them with Picard's stock script, files them into the library with undo, and fetches missing cover art. Dry run is on by default. GitHub `feerlessleadr/label-maker-emby` (public, MIT).
@@ -16,10 +16,10 @@ An Emby plugin that watches music inbox folders, matches albums on MusicBrainz, 
 Released 0.1.6.0 to 0.1.11.0 (see Current state), each on the owner's "publish it", each with the published DLL checked (SHA-256, live test). Fixed two serious bugs on the way: Ready albums not filed after dry run was turned off, and tracks arriving later in an already filed folder never being filed. Rewrote HANDOFF section 0 as a full snapshot, backfilled `DECISIONS.md`, added the workspace entries, committed and pushed (`ede13db`).
 
 ## In progress
-Release A (restyle after Seasonal Pass, version 0.1.12.0) is built in the working tree, NOT committed or released: the owner is previewing it on the private instance (port 8196, left running; stop with tools\Stop-LabelMakerTestInstance.ps1). Release B (destination folders per album, see DECISIONS 2026-12-16) is designed, not built. Otherwise everything on the roadmap was built and released. No leftover test processes or folders. Working tree clean, `main` equals `origin/main` at `ede13db`.
+Release A (restyle, 0.1.12.0) is committed (548b5db), not released. Release B (destination folders per album, 0.1.13.0, HANDOFF section 39) is built in the working tree, NOT committed or released: 381 unit tests and 83 live checks; the private instance on port 8196 may still be running (stop with tools\Stop-LabelMakerTestInstance.ps1). Otherwise everything on the roadmap was built and released. No leftover test processes or folders. Working tree clean, `main` equals `origin/main` at `ede13db`.
 
 ## Very next action
-Get the owner's verdict on the restyle preview. If approved: run the release checklist (page changed, so click through every tab), commit, and release on "publish it". Then build release B, starting with checking that a plugin can read each user's enabled folders.
+Get the owner's verdict on release B in the browser pane, commit B on their word, and release A then B only on "publish it" (checklist: page changed both times). Verify the audience line against the real Music library (HANDOFF 39). Tell the Embidextrous session about destinations.
 
 ## Next steps
 1. Fix whatever the owner's production trial shows. Reproduce on a private instance first (`-KeepRunning`), by the owner's path (dashboard sidebar > Advanced > Label Maker).
