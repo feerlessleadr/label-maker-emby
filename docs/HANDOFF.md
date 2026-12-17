@@ -354,3 +354,10 @@ Owner's first run with the app showed one inbox needs several destinations. Full
 - **Tests:** 381 unit tests (18 new in `tests/LabelMaker.Tests/DestinationTests.cs`), live test 83 checks (13 new, section "destinations").
 - **NOT verified (needs the owner's real server):** that `ExcludedSubFolders` holds folder paths (the code says nothing, "could not be read", when an entry is not an absolute path), that the audience line matches what the owner sees in Emby for the four folders of the Music library, that "Add from Emby" lists them, and that Emby shows a file filed into a folder with the right people. The private test instance has no library, so it only shows the "could not be read" line. Emby leaves null fields out of its JSON, so `CanSee`/`CannotSee` are absent (not null) when unknown.
 - **Next:** the owner previews it (browser pane, private instance), then "publish it" for release A (0.1.12.0, committed) and release B in order; the Embidextrous session must be told (WORKSPACE.md connection 7, NOTIFICATIONS.md section 6).
+
+## 40. Releases 0.1.12.0 and 0.1.13.0 published (2026-12-16, on the owner's "publish it")
+- **0.1.12.0** (restyle): tag on 7eb8499 (notes commit on top of 548b5db), 884736 bytes, SHA-256 3f3261b7404f66e6ae6d42fab6a7693926004352e1573a96460515b6ed3819b3. CI and both CodeQL jobs green on that commit. Published DLL: hash and assembly version checked, live test 70/0.
+- **0.1.13.0** (destinations): tag on e09aadc, 926720 bytes, SHA-256  3bea569793d3b6068fd0171f0c5a4d40d6a429805f91b35a033e46b6b0e796b. CI and both CodeQL jobs green. Published DLL: hash and version checked, live test 83/0, hands-on click-through of Dashboard, Albums and Settings (Destinations card) with no console errors of ours.
+- **Sequencing note:** CI runs only on pushes to main and PRs, so main was reset to the A notes commit (B kept on a side branch), A tagged, then B rebased onto it and tagged. Both tags are on main's history.
+- **Not verified:** the A page was not clicked through again on its downloaded DLL; the audience line against the owner's real folders; phone-size layout; the Embidextrous side.
+
